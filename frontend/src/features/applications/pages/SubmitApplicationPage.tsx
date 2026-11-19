@@ -1,183 +1,41 @@
-import { Link } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { toast } from 'sonner';
-
-import { useAuth } from '../../../contexts/AuthContext';
-import { useSchemesQuery } from '../../schemes/hooks/useSchemes';
-import { beneficiaryService } from '../../beneficiaries/services/beneficiary.service';
-import {
-  addApplication,
-  generateReferenceNumber,
-  getAllApplications,
-} from '../../../services/demo-data.service';
-import type { DemoApplication } from '../../../services/demo-data.service';
-import { submitApplicationSchema } from '../schemas/application.schema';
-import type { SubmitApplicationFormValues } from '../schemas/application.schema';
-import { PermissionDeniedState } from '../../../components/states/PermissionDeniedState';
-import { DemoBadge } from '../../../components/common/DemoBadge';
+import { useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '../../../services/api-client';
 import { Button } from '../../../components/ui/button';
+import { Input } from '../../../components/ui/input';
+import { QueryState } from '../../../components/states/QueryState';
+import { beneficiaryService } from '../../beneficiaries/services/beneficiary.service';
+import { schemeService } from '../../schemes/services/scheme.service';
+import { applicationService } from '../services/application.service';
+import type { Application } from '../types/application.types';
 
 export default function SubmitApplicationPage() {
-  const { user } = useAuth();
-  const { data: schemes = [] } = useSchemesQuery();
-
-  const form = useForm<SubmitApplicationFormValues>({
-    resolver: zodResolver(submitApplicationSchema),
-    defaultValues: { schemeId: '', requestedAmount: 0 },
-  });
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = form;
-
-  // Permission guard — only BENEFICIARYs may submit applications
-  if (!user || user.role !== 'BENEFICIARY') {
-    return (
-      <div className="flex flex-col items-center gap-4 py-12">
-        <PermissionDeniedState />
-        <Link
-          to="/dashboard"
-          className="text-sm text-gov-blue underline underline-offset-2 hover:text-secondary-blue"
-        >
-          Return to Dashboard
-        </Link>
-      </div>
-    );
-  }
-
-  const onSubmit = async (values: SubmitApplicationFormValues): Promise<void> => {
-    try {
-      const linked = await beneficiaryService.getByUserId(user.id);
-
-      // Generate reference number based on current application count before adding
-      const counter = getAllApplications().length + 1;
-      const refNum = generateReferenceNumber(counter);
-
-      const selectedScheme = schemes.find((s) => s.id === values.schemeId);
-
-      const newApp: DemoApplication = {
-        id: crypto.randomUUID(),
-        referenceNumber: refNum,
-        beneficiaryId: linked?.id ?? 'unknown',
-        beneficiaryName: linked?.fullName ?? user.fullName,
-        schemeId: values.schemeId,
-        schemeName: selectedScheme?.name ?? '',
-        requestedAmount: values.requestedAmount,
-        status: 'SUBMITTED',
-        submissionDate: new Date().toISOString().split('T')[0],
-        timeline: [
-          {
-            stage: 'SUBMITTED',
-            transitionDate: new Date().toISOString(),
-          },
-        ],
-      };
-
-      addApplication(newApp);
-      toast.success(`Application submitted! Reference: ${refNum}`);
-      reset();
-    } catch {
-      toast.error('Submission failed. Please try again.');
-      // Field values are intentionally retained — do not call reset() here
-    }
-  };
-
-  return (
-    <div className="mx-auto max-w-2xl px-4 py-8">
-      {/* Page header */}
-      <div className="mb-6 flex items-center gap-3">
-        <h1 className="text-2xl font-semibold text-text-primary">Submit Application</h1>
-        <DemoBadge />
-      </div>
-
-      {/* Form card */}
-      <div className="rounded-lg border border-border bg-card shadow-sm">
-        <div className="border-b border-border px-6 py-4">
-          <p className="text-sm text-text-secondary">
-            Complete the form below to submit a new subsidy application. All fields are required.
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6 px-6 py-6">
-          {/* Scheme selector */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="schemeId"
-              className="block text-sm font-medium text-text-primary"
-            >
-              Scheme <span className="text-red-500" aria-hidden="true">*</span>
-            </label>
-            <select
-              id="schemeId"
-              {...register('schemeId')}
-              className="w-full rounded-md border border-border bg-white px-3 py-2 text-sm text-text-primary shadow-sm focus:border-gov-blue focus:outline-none focus:ring-1 focus:ring-gov-blue disabled:cursor-not-allowed disabled:opacity-50"
-              aria-describedby={errors.schemeId ? 'schemeId-error' : undefined}
-            >
-              <option value="">Select a scheme…</option>
-              {schemes.map((scheme) => (
-                <option key={scheme.id} value={scheme.id}>
-                  {scheme.name} ({scheme.code})
-                </option>
-              ))}
-            </select>
-            {errors.schemeId && (
-              <p
-                id="schemeId-error"
-                role="alert"
-                className="text-xs text-red-600"
-              >
-                {errors.schemeId.message}
-              </p>
-            )}
-          </div>
-
-          {/* Requested amount */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="requestedAmount"
-              className="block text-sm font-medium text-text-primary"
-            >
-              Requested Amount (₹) <span className="text-red-500" aria-hidden="true">*</span>
-            </label>
-            <input
-              id="requestedAmount"
-              type="number"
-              min={0}
-              step={1}
-              {...register('requestedAmount', { valueAsNumber: true })}
-              className="w-full rounded-md border border-border bg-white px-3 py-2 text-sm text-text-primary shadow-sm focus:border-gov-blue focus:outline-none focus:ring-1 focus:ring-gov-blue disabled:cursor-not-allowed disabled:opacity-50"
-              aria-describedby={errors.requestedAmount ? 'requestedAmount-error' : undefined}
-            />
-            {errors.requestedAmount && (
-              <p
-                id="requestedAmount-error"
-                role="alert"
-                className="text-xs text-red-600"
-              >
-                {errors.requestedAmount.message}
-              </p>
-            )}
-          </div>
-
-          {/* Submit */}
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => reset()}
-            >
-              Clear
-            </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Submitting…' : 'Submit Application'}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
+  const [params] = useSearchParams();
+  const [beneficiaryId, setBeneficiaryId] = useState('');
+  const [schemeId, setSchemeId] = useState(params.get('schemeId') ?? '');
+  const [amount, setAmount] = useState('');
+  const [created, setCreated] = useState<Application | null>(null);
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const beneficiaries = useQuery({ queryKey: ['beneficiaries'], queryFn: () => beneficiaryService.list() });
+  const schemes = useQuery({ queryKey: ['schemes'], queryFn: () => schemeService.list() });
+  const submit = useMutation({ mutationFn: async () => {
+    const application = await applicationService.create({ beneficiaryId, schemeId, requestedAmount: Number(amount), referenceNo: `GSDTS-${Date.now()}` });
+    return application.status === 'DRAFT' ? applicationService.setStatus(application.id, 'SUBMITTED') : application;
+  }, onSuccess: async (application) => { setCreated(application); await client.invalidateQueries({ queryKey: ['applications'] }); } });
+  const activeSchemes = (schemes.data?.content ?? []).filter((scheme) => scheme.status === 'OPEN');
+  const isLoading = beneficiaries.isLoading || schemes.isLoading;
+  const error = beneficiaries.error ?? schemes.error;
+  return <main className="mx-auto w-full max-w-5xl space-y-6 p-6"><header><p className="text-sm font-semibold uppercase tracking-wide text-blue-700">Application workflow</p><h1 className="mt-1 text-3xl font-semibold">Submit a grant application</h1><p className="mt-2 text-sm text-slate-600">Select an applicant and an open scheme, then request an amount within its grant limits.</p></header>
+    <QueryState isLoading={isLoading} isError={Boolean(error)} error={error} isEmpty={false} onRetry={() => { void beneficiaries.refetch(); void schemes.refetch(); }}>
+      {created ? <section className="space-y-5 rounded-xl border border-emerald-200 bg-emerald-50 p-6"><p className="text-sm font-semibold text-emerald-800">Application submitted successfully</p><h2 className="text-2xl font-semibold">{created.referenceNo}</h2><p className="text-sm">Current status: <strong>{created.status}</strong></p><p className="text-sm text-slate-700">Eligibility result: Pending — the implemented application API does not return a calculated score or decision.</p><div className="flex gap-3"><Button onClick={() => navigate(`/applications/${created.id}`)}>View application</Button><Button variant="outline" onClick={() => { setCreated(null); setAmount(''); }}>Submit another</Button></div></section> : <form className="space-y-6 rounded-xl border bg-white p-6 shadow-sm" onSubmit={(event) => { event.preventDefault(); submit.mutate(); }}>
+        <div className="grid gap-5 md:grid-cols-2"><label className="space-y-1 text-sm font-medium">Beneficiary<select required className="h-10 w-full rounded-md border bg-white px-3" value={beneficiaryId} onChange={(event) => setBeneficiaryId(event.target.value)}><option value="">Choose a beneficiary</option>{beneficiaries.data?.content.map((beneficiary) => <option key={beneficiary.id} value={beneficiary.id}>{beneficiary.fullName} · {beneficiary.identityReference}</option>)}</select>{beneficiaries.data?.content.length === 0 && <span className="block text-xs text-amber-700">No beneficiaries found. <Link className="underline" to="/admin/beneficiaries/new">Register one</Link>.</span>}</label>
+          <label className="space-y-1 text-sm font-medium">Open scheme<select required className="h-10 w-full rounded-md border bg-white px-3" value={schemeId} onChange={(event) => setSchemeId(event.target.value)}><option value="">Choose a scheme</option>{activeSchemes.map((scheme) => <option key={scheme.id} value={scheme.id}>{scheme.name} · ₹{scheme.minGrantAmount.toLocaleString()}–₹{scheme.maxGrantAmount.toLocaleString()}</option>)}</select>{activeSchemes.length === 0 && <span className="block text-xs text-amber-700">No open schemes were returned.</span>}</label>
+          <label className="space-y-1 text-sm font-medium md:col-span-2">Requested grant amount<Input required type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="e.g. 25000.00" /></label></div>
+        {submit.isError && <p role="alert" className="text-sm text-red-700">{submit.error instanceof ApiError ? submit.error.message : 'Application submission failed.'}{submit.error instanceof ApiError && submit.error.fieldErrors?.map((field) => <span className="block" key={field.field}>{field.field}: {field.message}</span>)}</p>}
+        <div className="rounded-lg bg-blue-50 p-4 text-sm text-blue-900">Application status and grant amount are validated by the backend. Eligibility scoring is not available in the implemented API contract yet.</div><Button type="submit" disabled={submit.isPending || !beneficiaryId || !schemeId || !amount}>{submit.isPending ? 'Submitting…' : 'Submit application'}</Button>
+      </form>}
+    </QueryState>
+  </main>;
 }
