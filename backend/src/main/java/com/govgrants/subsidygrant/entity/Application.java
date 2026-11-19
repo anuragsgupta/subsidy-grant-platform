@@ -1,6 +1,7 @@
 package com.govgrants.subsidygrant.entity;
 
 import com.govgrants.subsidygrant.enums.ApplicationStatus;
+import com.govgrants.subsidygrant.eligibility.domain.RiskTier;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -39,6 +40,31 @@ public class Application {
     @Column(name = "status", nullable = false, length = 30)
     @Builder.Default
     private ApplicationStatus status = ApplicationStatus.DRAFT;
+
+    @Column(name = "eligibility_score")
+    private Integer eligibilityScore;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "risk_tier", length = 10)
+    private RiskTier riskTier;
+
+    @Column(name = "verification_level", length = 20)
+    private String verificationLevel;
+
+    @Column(name = "pending_since")
+    private Instant pendingSince;
+
+    @Column(name = "escalated_at")
+    private Instant escalatedAt;
+
+    @Column(name = "escalation_count", nullable = false)
+    private int escalationCount;
+
+    @Column(name = "decision_comment")
+    private String decisionComment;
+
+    @Column(name = "acted_by")
+    private UUID actedBy;
 
     @Column(name = "submitted_at")
     private Instant submittedAt;

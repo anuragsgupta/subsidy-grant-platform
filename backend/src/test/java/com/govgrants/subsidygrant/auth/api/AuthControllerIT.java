@@ -314,7 +314,7 @@ class AuthControllerIT extends BaseIT {
         // Set locked_until to 1 minute in the past
         jdbc.update(
                 "UPDATE app_user SET locked_until = ? WHERE username = 'user_unlock01'",
-                Instant.now().minusSeconds(60));
+        java.sql.Timestamp.from(Instant.now().minusSeconds(60)));
 
         // Login should succeed because lock has expired
         mockMvc.perform(post(BASE_URL + "/login")
@@ -376,7 +376,9 @@ class AuthControllerIT extends BaseIT {
                                   "password": "Password1",
                                   "fullName": "Staff User",
                                   "email": "newstaff@example.com",
-                                  "role": "FIELD_OFFICER"
+                                  "phone": "+919876543210",
+                                  "roleId": 1,
+                                  "regionIds": []
                                 }
                                 """))
                 .andExpect(status().isForbidden())

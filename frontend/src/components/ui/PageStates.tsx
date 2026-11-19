@@ -1,0 +1,4 @@
+import { AlertCircle, Inbox, Loader2 } from 'lucide-react';
+export function LoadingState({label='Loading records'}:{label?:string}) { return <div className="flex min-h-48 items-center justify-center text-sm text-text-secondary"><Loader2 className="mr-2 animate-spin" size={18}/>{label}</div> }
+export function EmptyState({title='No records found',detail='No records match the current criteria.'}:{title?:string;detail?:string}) { return <div className="flex min-h-48 flex-col items-center justify-center text-center"><Inbox className="mb-2 text-slate-400"/><p className="font-medium">{title}</p><p className="mt-1 text-sm text-text-secondary">{detail}</p></div> }
+export function ErrorState({message='Unable to load data.'}:{message?:string}) { return <div className="flex min-h-48 flex-col items-center justify-center text-center text-red-700"><AlertCircle className="mb-2"/><p className="font-medium">Unable to load records</p><p className="mt-1 text-sm">{message}</p></div> }

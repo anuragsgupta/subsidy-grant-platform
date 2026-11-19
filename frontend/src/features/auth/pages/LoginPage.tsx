@@ -61,7 +61,7 @@ export default function LoginPage() {
       <div className="w-full max-w-md mb-6">
         <div className="bg-primary-navy text-white px-6 py-4 rounded-t-lg flex items-center gap-3">
           <div className="w-10 h-10 rounded bg-white/10 flex items-center justify-center flex-shrink-0">
-            <span className="text-xl">🏛️</span>
+            <span className="text-sm font-bold">GOV</span>
           </div>
           <div>
             <p className="text-xs text-white/70 font-medium">Government of India</p>

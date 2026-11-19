@@ -1,5 +1,6 @@
 package com.govgrants.subsidygrant.scheme.domain;
 
+import com.govgrants.subsidygrant.entity.Scheme;
 import com.govgrants.subsidygrant.eligibility.domain.CriterionAttribute;
 import com.govgrants.subsidygrant.eligibility.domain.CriterionOperator;
 import jakarta.persistence.*;

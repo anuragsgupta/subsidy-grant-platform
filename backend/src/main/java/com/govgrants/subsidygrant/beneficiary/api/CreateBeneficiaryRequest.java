@@ -4,6 +4,10 @@ import com.govgrants.subsidygrant.enums.BeneficiaryType;
 import jakarta.validation.constraints.*;
 import lombok.*;
 import java.util.UUID;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import com.govgrants.subsidygrant.eligibility.domain.Gender;
+import com.govgrants.subsidygrant.eligibility.domain.SocialCategory;
 
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class CreateBeneficiaryRequest {
@@ -31,4 +35,12 @@ public class CreateBeneficiaryRequest {
     private String regionCode;
 
     private UUID userId;
+    private LocalDate dateOfBirth;
+    @DecimalMin(value = "0.00")
+    private BigDecimal annualIncome;
+    @DecimalMin(value = "0.00")
+    private BigDecimal landHoldingAcres;
+    private Gender gender;
+    private SocialCategory socialCategory;
+    private Boolean isDisabled;
 }

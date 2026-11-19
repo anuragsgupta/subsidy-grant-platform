@@ -2,6 +2,10 @@ package com.govgrants.subsidygrant.beneficiary.api;
 
 import jakarta.validation.constraints.*;
 import lombok.*;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import com.govgrants.subsidygrant.eligibility.domain.Gender;
+import com.govgrants.subsidygrant.eligibility.domain.SocialCategory;
 
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class UpdateBeneficiaryRequest {
@@ -23,4 +27,13 @@ public class UpdateBeneficiaryRequest {
 
     @Size(max = 30)
     private String regionCode;
+
+    private LocalDate dateOfBirth;
+    @DecimalMin(value = "0.00")
+    private BigDecimal annualIncome;
+    @DecimalMin(value = "0.00")
+    private BigDecimal landHoldingAcres;
+    private Gender gender;
+    private SocialCategory socialCategory;
+    private Boolean isDisabled;
 }
