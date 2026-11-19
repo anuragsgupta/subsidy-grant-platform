@@ -1,6 +1,7 @@
 package com.govgrants.subsidygrant.application.api;
 
 import com.govgrants.subsidygrant.application.service.ApplicationService;
+import com.govgrants.subsidygrant.application.domain.ApplicationStatusHistory;
 import com.govgrants.subsidygrant.common.response.ApiResponse;
 import com.govgrants.subsidygrant.common.response.PagedResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -14,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
+import java.util.List;
 
 /**
  * REST controller for grant application management.
@@ -46,6 +48,37 @@ public class ApplicationController {
         ApplicationResponse response = applicationService.createApplication(request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Application created successfully", response));
+    }
+
+    @PostMapping("/{id}/submit")
+    @Operation(summary = "Submit a draft application and evaluate eligibility")
+    public ApiResponse<ApplicationResponse> submit(@PathVariable UUID id) {
+        return ApiResponse.success("Application submitted successfully",
+                applicationService.submitApplication(id));
+    }
+
+    @PostMapping("/{id}/decision")
+    @Operation(summary = "Approve, reject, clarify or escalate an application")
+    public ApiResponse<ApplicationResponse> decision(
+            @PathVariable UUID id, @Valid @RequestBody ApplicationDecisionRequest request) {
+        return ApiResponse.success("Application decision recorded",
+                applicationService.decide(id, request));
+    }
+
+    @PostMapping("/{id}/escalate")
+    @Operation(summary = "Escalate a pending application")
+    public ApiResponse<ApplicationEscalationResponse> escalate(
+            @PathVariable UUID id,
+            @RequestParam(defaultValue = "Application escalated for review") String comment) {
+        return ApiResponse.success("Application escalated successfully",
+                applicationService.escalateApplication(id, comment));
+    }
+
+    @GetMapping("/{id}/history")
+    @Operation(summary = "View application status history")
+    public ApiResponse<List<ApplicationStatusHistory>> history(@PathVariable UUID id) {
+        return ApiResponse.success("Application history retrieved successfully",
+                applicationService.history(id));
     }
 
     // -------------------------------------------------------------------------

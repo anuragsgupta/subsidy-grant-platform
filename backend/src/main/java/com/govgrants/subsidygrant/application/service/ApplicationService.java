@@ -4,6 +4,10 @@ import com.govgrants.subsidygrant.application.api.ApplicationResponse;
 import com.govgrants.subsidygrant.application.api.ApplicationSummaryResponse;
 import com.govgrants.subsidygrant.application.api.CreateApplicationRequest;
 import com.govgrants.subsidygrant.application.api.UpdateApplicationRequest;
+import com.govgrants.subsidygrant.application.api.ApplicationDecisionRequest;
+import com.govgrants.subsidygrant.application.api.ApplicationEscalationResponse;
+import com.govgrants.subsidygrant.application.domain.ApplicationStatusHistory;
+import com.govgrants.subsidygrant.application.repository.ApplicationStatusHistoryRepository;
 import com.govgrants.subsidygrant.application.mapper.ApplicationMapper;
 import com.govgrants.subsidygrant.common.exception.BusinessRuleException;
 import com.govgrants.subsidygrant.common.exception.DuplicateResourceException;
@@ -13,6 +17,13 @@ import com.govgrants.subsidygrant.entity.Beneficiary;
 import com.govgrants.subsidygrant.entity.Scheme;
 import com.govgrants.subsidygrant.enums.ApplicationStatus;
 import com.govgrants.subsidygrant.enums.SchemeStatus;
+import com.govgrants.subsidygrant.eligibility.domain.*;
+import com.govgrants.subsidygrant.eligibility.repository.EligibilityResultRepository;
+import com.govgrants.subsidygrant.eligibility.service.EligibilityEvaluator;
+import com.govgrants.subsidygrant.eligibility.service.RiskTierPolicy;
+import com.govgrants.subsidygrant.scheme.domain.SchemeCriterion;
+import com.govgrants.subsidygrant.scheme.repository.SchemeCriterionRepository;
+import com.govgrants.subsidygrant.user.service.SettingsCacheService;
 import com.govgrants.subsidygrant.repository.ApplicationRepository;
 import com.govgrants.subsidygrant.repository.BeneficiaryRepository;
 import com.govgrants.subsidygrant.repository.SchemeRepository;
@@ -22,6 +33,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
+import java.time.LocalDate;
+import java.time.Period;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @Service
 @Transactional
@@ -32,17 +49,35 @@ public class ApplicationService {
     private final SchemeRepository schemeRepository;
     private final ApplicationStatusTransitionValidator transitionValidator;
     private final ApplicationMapper applicationMapper;
+    private final SchemeCriterionRepository criterionRepository;
+    private final EligibilityResultRepository eligibilityResultRepository;
+    private final ApplicationStatusHistoryRepository historyRepository;
+    private final EligibilityEvaluator eligibilityEvaluator;
+    private final RiskTierPolicy riskTierPolicy;
+    private final SettingsCacheService settingsCacheService;
 
     public ApplicationService(ApplicationRepository applicationRepository,
                                BeneficiaryRepository beneficiaryRepository,
                                SchemeRepository schemeRepository,
                                ApplicationStatusTransitionValidator transitionValidator,
-                               ApplicationMapper applicationMapper) {
+                               ApplicationMapper applicationMapper,
+                               SchemeCriterionRepository criterionRepository,
+                               EligibilityResultRepository eligibilityResultRepository,
+                               ApplicationStatusHistoryRepository historyRepository,
+                               EligibilityEvaluator eligibilityEvaluator,
+                               RiskTierPolicy riskTierPolicy,
+                               SettingsCacheService settingsCacheService) {
         this.applicationRepository = applicationRepository;
         this.beneficiaryRepository = beneficiaryRepository;
         this.schemeRepository = schemeRepository;
         this.transitionValidator = transitionValidator;
         this.applicationMapper = applicationMapper;
+        this.criterionRepository = criterionRepository;
+        this.eligibilityResultRepository = eligibilityResultRepository;
+        this.historyRepository = historyRepository;
+        this.eligibilityEvaluator = eligibilityEvaluator;
+        this.riskTierPolicy = riskTierPolicy;
+        this.settingsCacheService = settingsCacheService;
     }
 
     public ApplicationResponse createApplication(CreateApplicationRequest request) {
@@ -67,6 +102,10 @@ public class ApplicationService {
         if (applicationRepository.existsByReferenceNo(request.getReferenceNo())) {
             throw new DuplicateResourceException("Reference number already exists: " + request.getReferenceNo());
         }
+        if (applicationRepository.existsActiveSubmission(request.getBeneficiaryId(), request.getSchemeId(),
+                Set.of(ApplicationStatus.REJECTED, ApplicationStatus.COMPLETED))) {
+            throw new DuplicateResourceException("An active application already exists for this beneficiary and scheme");
+        }
 
         Application application = new Application();
         application.setBeneficiary(beneficiary);
@@ -75,7 +114,128 @@ public class ApplicationService {
         application.setRequestedAmount(request.getRequestedAmount());
         application.setStatus(request.getStatus() != null ? request.getStatus() : ApplicationStatus.DRAFT);
 
+        Application saved = applicationRepository.save(application);
+        if (saved.getStatus() == ApplicationStatus.SUBMITTED) {
+            return submitApplication(saved.getId());
+        }
+        return applicationMapper.toResponse(saved);
+    }
+
+    public ApplicationResponse submitApplication(UUID id) {
+        Application application = applicationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Application not found: " + id));
+        transitionValidator.validate(application.getStatus(), ApplicationStatus.SUBMITTED);
+        Beneficiary beneficiary = application.getBeneficiary();
+        int age = beneficiary.getDateOfBirth() == null ? 0
+                : Period.between(beneficiary.getDateOfBirth(), LocalDate.now()).getYears();
+        BeneficiaryAttributes attributes = new BeneficiaryAttributes(age, beneficiary.getAnnualIncome(),
+                beneficiary.getLandHoldingAcres(), beneficiary.getGender(), beneficiary.getSocialCategory(),
+                beneficiary.getIsDisabled(), beneficiary.getBeneficiaryType(), beneficiary.getRegionCode());
+        List<SchemeCriterion> criteria = criterionRepository.findBySchemeIdOrderByCreatedAtAsc(application.getScheme().getId());
+        EligibilityOutcome outcome = eligibilityEvaluator.evaluate(attributes, criteria);
+        application.setEligibilityScore(outcome.score());
+        outcome.criterionResults().forEach(result -> eligibilityResultRepository.save(EligibilityResult.builder()
+                .applicationId(application.getId()).criterionId(result.criterionId()).passed(result.passed())
+                .pointsAwarded(result.pointsAwarded()).beneficiaryValue(result.beneficiaryValue()).build()));
+        application.setSubmittedAt(Instant.now());
+        application.setPendingSince(Instant.now());
+        if (outcome.autoRejected()) {
+            application.setStatus(ApplicationStatus.REJECTED);
+            application.setDecisionComment("Mandatory eligibility criteria failed: "
+                    + String.join(", ", outcome.failedMandatoryDescriptions()));
+            recordHistory(application, ApplicationStatus.SUBMITTED, "AUTO_REJECT", application.getDecisionComment());
+        } else {
+            RiskTier tier = riskTierPolicy.determine(outcome.score(), application.getRequestedAmount(),
+                    new SettingsSnapshot(settingsCacheService.getInt("risk.low.minScore"),
+                            settingsCacheService.getMoney("risk.low.maxAmount"),
+                            settingsCacheService.getInt("risk.medium.minScore"),
+                            settingsCacheService.getMoney("risk.medium.maxAmount")));
+            application.setRiskTier(tier);
+            application.setVerificationLevel(tier == RiskTier.LOW ? "FIELD"
+                    : tier == RiskTier.MEDIUM ? "DISTRICT" : "FINANCE");
+            application.setStatus(ApplicationStatus.UNDER_REVIEW);
+            recordHistory(application, ApplicationStatus.SUBMITTED, "SUBMIT", "Application submitted for verification");
+        }
         return applicationMapper.toResponse(applicationRepository.save(application));
+    }
+
+    public ApplicationResponse decide(UUID id, ApplicationDecisionRequest request) {
+        Application application = applicationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Application not found: " + id));
+        ApplicationStatus current = application.getStatus();
+        ApplicationStatus next = switch (request.getAction()) {
+            case APPROVE -> switch (application.getVerificationLevel()) {
+                case "FIELD" -> ApplicationStatus.FIELD_VERIFIED;
+                case "DISTRICT" -> ApplicationStatus.DISTRICT_APPROVED;
+                default -> ApplicationStatus.FINANCE_APPROVED;
+            };
+            case REJECT -> ApplicationStatus.REJECTED;
+            case CLARIFICATION -> ApplicationStatus.CLARIFICATION_REQUIRED;
+            case ESCALATE -> current;
+        };
+        if (request.getAction() == ApplicationDecisionRequest.DecisionAction.ESCALATE) {
+            escalate(application, request.getComment());
+            return applicationMapper.toResponse(applicationRepository.save(application));
+        }
+        transitionValidator.validate(current, next);
+        application.setStatus(next);
+        application.setDecisionComment(request.getComment());
+        application.setPendingSince(next == ApplicationStatus.REJECTED ? null : Instant.now());
+        recordHistory(application, current, request.getAction().name(), request.getComment());
+        return applicationMapper.toResponse(applicationRepository.save(application));
+    }
+
+    public ApplicationEscalationResponse escalateApplication(UUID id, String comment) {
+        Application application = applicationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Application not found: " + id));
+        if (!Set.of(ApplicationStatus.SUBMITTED, ApplicationStatus.UNDER_REVIEW,
+                ApplicationStatus.ON_HOLD, ApplicationStatus.CLARIFICATION_REQUIRED).contains(application.getStatus())) {
+            throw new BusinessRuleException("INVALID_ESCALATION_STATE",
+                    "Only pending applications can be escalated");
+        }
+
+        escalate(application, comment);
+        applicationRepository.save(application);
+        return ApplicationEscalationResponse.builder().applicationId(id).status(application.getStatus())
+                .escalationCount(application.getEscalationCount()).escalatedAt(application.getEscalatedAt()).build();
+    }
+
+    public int escalateOverdueApplications() {
+        int days = settingsCacheService.getInt("workflow.escalationDays");
+        Instant cutoff = Instant.now().minus(java.time.Duration.ofDays(days));
+        List<Application> overdue = applicationRepository.findPendingBefore(
+                Set.of(ApplicationStatus.SUBMITTED, ApplicationStatus.UNDER_REVIEW,
+                        ApplicationStatus.ON_HOLD, ApplicationStatus.CLARIFICATION_REQUIRED), cutoff);
+        overdue.forEach(application -> escalate(application, "Automatically escalated after "
+                + days + " days without a decision"));
+        applicationRepository.saveAll(overdue);
+        return overdue.size();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ApplicationStatusHistory> history(UUID id) {
+        if (!applicationRepository.existsById(id)) throw new ResourceNotFoundException("Application not found: " + id);
+        return historyRepository.findByApplicationIdOrderByOccurredAtAsc(id);
+    }
+
+    private void escalate(Application application, String comment) {
+        if (application.getEscalatedAt() != null) {
+            return;
+        }
+        application.setEscalatedAt(Instant.now());
+        application.setEscalationCount(application.getEscalationCount() + 1);
+        application.setDecisionComment(comment);
+        recordHistory(application, application.getStatus(), "ESCALATE", comment);
+    }
+
+    private void recordHistory(Application application, ApplicationStatus from, String action, String comment) {
+        UUID actorId = null;
+        Object principal = SecurityContextHolder.getContext().getAuthentication() == null
+                ? null : SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        if (principal instanceof UUID userId) actorId = userId;
+        historyRepository.save(ApplicationStatusHistory.builder().applicationId(application.getId())
+                .fromStatus(from).toStatus(application.getStatus()).actorId(actorId)
+                .action(action).comment(comment).build());
     }
 
     @Transactional(readOnly = true)

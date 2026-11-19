@@ -1,6 +1,7 @@
 package com.govgrants.subsidygrant.application.api;
 
 import com.govgrants.subsidygrant.enums.ApplicationStatus;
+import com.govgrants.subsidygrant.eligibility.domain.RiskTier;
 import lombok.*;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -17,6 +18,13 @@ public class ApplicationResponse {
     private String schemeCode;
     private BigDecimal requestedAmount;
     private ApplicationStatus status;
+    private Integer eligibilityScore;
+    private RiskTier riskTier;
+    private String verificationLevel;
+    private Instant pendingSince;
+    private Instant escalatedAt;
+    private int escalationCount;
+    private String decisionComment;
     private Instant submittedAt;
     private Instant createdAt;
     private Instant updatedAt;

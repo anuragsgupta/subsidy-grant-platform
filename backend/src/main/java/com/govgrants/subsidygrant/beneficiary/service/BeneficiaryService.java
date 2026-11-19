@@ -55,6 +55,12 @@ public class BeneficiaryService {
         beneficiary.setPhone(request.getPhone());
         beneficiary.setAddress(request.getAddress());
         beneficiary.setRegionCode(request.getRegionCode());
+        beneficiary.setDateOfBirth(request.getDateOfBirth());
+        beneficiary.setAnnualIncome(request.getAnnualIncome());
+        beneficiary.setLandHoldingAcres(request.getLandHoldingAcres());
+        beneficiary.setGender(request.getGender());
+        beneficiary.setSocialCategory(request.getSocialCategory());
+        beneficiary.setIsDisabled(request.getIsDisabled());
         if (request.getUserId() != null) {
             AppUser user = appUserRepository.findById(request.getUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + request.getUserId()));
@@ -104,6 +110,12 @@ public class BeneficiaryService {
         beneficiary.setPhone(request.getPhone());
         beneficiary.setAddress(request.getAddress());
         beneficiary.setRegionCode(request.getRegionCode());
+        beneficiary.setDateOfBirth(request.getDateOfBirth());
+        beneficiary.setAnnualIncome(request.getAnnualIncome());
+        beneficiary.setLandHoldingAcres(request.getLandHoldingAcres());
+        beneficiary.setGender(request.getGender());
+        beneficiary.setSocialCategory(request.getSocialCategory());
+        beneficiary.setIsDisabled(request.getIsDisabled());
         return beneficiaryMapper.toResponse(beneficiaryRepository.save(beneficiary));
     }
 

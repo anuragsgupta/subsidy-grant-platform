@@ -15,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
+import java.util.List;
 
 /**
  * REST controller for government subsidy and grant scheme management.
@@ -58,11 +59,12 @@ public class SchemeController {
     public ApiResponse<PagedResponse<SchemeSummaryResponse>> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) String sort) {
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) SchemeStatus status) {
         int safePage = Math.max(DEFAULT_PAGE, page);
         int safeSize = Math.min(MAX_SIZE, Math.max(1, size));
         PageRequest pageRequest = PageRequest.of(safePage, safeSize, Sort.by("name").ascending());
-        Page<SchemeSummaryResponse> result = schemeService.listSchemes(pageRequest);
+        Page<SchemeSummaryResponse> result = schemeService.listSchemes(status, pageRequest);
         return ApiResponse.success("Schemes retrieved successfully", PagedResponse.from(result));
     }
 
@@ -84,6 +86,24 @@ public class SchemeController {
     @Operation(summary = "Get scheme by code")
     public ApiResponse<SchemeResponse> getByCode(@PathVariable String code) {
         return ApiResponse.success("Scheme retrieved successfully", schemeService.getByCode(code));
+    }
+
+    @GetMapping("/{id}/criteria")
+    public ApiResponse<List<SchemeCriterionResponse>> listCriteria(@PathVariable UUID id) {
+        return ApiResponse.success("Scheme criteria retrieved successfully", schemeService.listCriteria(id));
+    }
+
+    @PostMapping("/{id}/criteria")
+    public ResponseEntity<ApiResponse<SchemeCriterionResponse>> addCriterion(
+            @PathVariable UUID id, @Valid @RequestBody SchemeCriterionRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(
+                "Scheme criterion created successfully", schemeService.addCriterion(id, request)));
+    }
+
+    @DeleteMapping("/{id}/criteria/{criterionId}")
+    public ResponseEntity<Void> deleteCriterion(@PathVariable UUID id, @PathVariable UUID criterionId) {
+        schemeService.deleteCriterion(id, criterionId);
+        return ResponseEntity.noContent().build();
     }
 
     // -------------------------------------------------------------------------

@@ -12,6 +12,10 @@ import com.govgrants.subsidygrant.scheme.api.CreateSchemeRequest;
 import com.govgrants.subsidygrant.scheme.api.SchemeResponse;
 import com.govgrants.subsidygrant.scheme.api.SchemeSummaryResponse;
 import com.govgrants.subsidygrant.scheme.api.UpdateSchemeRequest;
+import com.govgrants.subsidygrant.scheme.api.SchemeCriterionRequest;
+import com.govgrants.subsidygrant.scheme.api.SchemeCriterionResponse;
+import com.govgrants.subsidygrant.scheme.domain.SchemeCriterion;
+import com.govgrants.subsidygrant.scheme.repository.SchemeCriterionRepository;
 import com.govgrants.subsidygrant.scheme.mapper.SchemeMapper;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -19,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
+import java.util.List;
 
 @Service
 @Transactional
@@ -27,13 +32,60 @@ public class SchemeService {
     private final SchemeRepository schemeRepository;
     private final ApplicationRepository applicationRepository;
     private final SchemeMapper schemeMapper;
+    private final SchemeCriterionRepository criterionRepository;
 
     public SchemeService(SchemeRepository schemeRepository,
                          ApplicationRepository applicationRepository,
-                         SchemeMapper schemeMapper) {
+                         SchemeMapper schemeMapper,
+                         SchemeCriterionRepository criterionRepository) {
         this.schemeRepository = schemeRepository;
         this.applicationRepository = applicationRepository;
         this.schemeMapper = schemeMapper;
+        this.criterionRepository = criterionRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public List<SchemeCriterionResponse> listCriteria(UUID schemeId) {
+        if (!schemeRepository.existsById(schemeId)) {
+            throw new ResourceNotFoundException("Scheme not found: " + schemeId);
+        }
+        return criterionRepository.findBySchemeIdOrderByCreatedAtAsc(schemeId).stream()
+                .map(this::toCriterionResponse).toList();
+    }
+
+    public SchemeCriterionResponse addCriterion(UUID schemeId, SchemeCriterionRequest request) {
+        Scheme scheme = schemeRepository.findById(schemeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Scheme not found: " + schemeId));
+        if (scheme.getStatus() != SchemeStatus.DRAFT) {
+            throw new BusinessRuleException("SCHEME_LOCKED", "Eligibility rules can only be changed on draft schemes");
+        }
+        if (criterionRepository.countBySchemeId(schemeId) >= 20) {
+            throw new BusinessRuleException("CRITERION_LIMIT_REACHED", "A scheme may have at most 20 criteria");
+        }
+        SchemeCriterion criterion = SchemeCriterion.builder().scheme(scheme).attribute(request.getAttribute())
+                .operator(request.getOperator()).threshold(request.getThreshold()).weight(request.getWeight())
+                .mandatory(request.isMandatory()).description(request.getDescription()).build();
+        return toCriterionResponse(criterionRepository.save(criterion));
+    }
+
+    public void deleteCriterion(UUID schemeId, UUID criterionId) {
+        Scheme scheme = schemeRepository.findById(schemeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Scheme not found: " + schemeId));
+        if (scheme.getStatus() != SchemeStatus.DRAFT) {
+            throw new BusinessRuleException("SCHEME_LOCKED", "Eligibility rules can only be changed on draft schemes");
+        }
+        SchemeCriterion criterion = criterionRepository.findById(criterionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Criterion not found: " + criterionId));
+        if (!criterion.getScheme().getId().equals(schemeId)) {
+            throw new ResourceNotFoundException("Criterion not found: " + criterionId);
+        }
+        criterionRepository.delete(criterion);
+    }
+
+    private SchemeCriterionResponse toCriterionResponse(SchemeCriterion c) {
+        return SchemeCriterionResponse.builder().id(c.getId()).attribute(c.getAttribute()).operator(c.getOperator())
+                .threshold(c.getThreshold()).weight(c.getWeight()).mandatory(c.isMandatory())
+                .description(c.getDescription()).build();
     }
 
     public SchemeResponse createScheme(CreateSchemeRequest request) {
@@ -61,6 +113,13 @@ public class SchemeService {
     @Transactional(readOnly = true)
     public Page<SchemeSummaryResponse> listSchemes(Pageable pageable) {
         return schemeRepository.findAll(pageable).map(schemeMapper::toSummaryResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SchemeSummaryResponse> listSchemes(SchemeStatus status, Pageable pageable) {
+        Page<Scheme> schemes = status == null ? schemeRepository.findAll(pageable)
+                : schemeRepository.findByStatus(status, pageable);
+        return schemes.map(schemeMapper::toSummaryResponse);
     }
 
     @Transactional(readOnly = true)

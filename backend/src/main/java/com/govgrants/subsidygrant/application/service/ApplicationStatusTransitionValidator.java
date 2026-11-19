@@ -18,6 +18,7 @@ public class ApplicationStatusTransitionValidator {
                        ApplicationStatus.REJECTED)),
             Map.entry(ApplicationStatus.UNDER_REVIEW,
                 Set.of(ApplicationStatus.CLARIFICATION_REQUIRED, ApplicationStatus.FIELD_VERIFIED,
+                       ApplicationStatus.DISTRICT_APPROVED, ApplicationStatus.FINANCE_APPROVED,
                        ApplicationStatus.ON_HOLD, ApplicationStatus.REJECTED)),
             Map.entry(ApplicationStatus.CLARIFICATION_REQUIRED,
                 Set.of(ApplicationStatus.UNDER_REVIEW, ApplicationStatus.REJECTED)),
