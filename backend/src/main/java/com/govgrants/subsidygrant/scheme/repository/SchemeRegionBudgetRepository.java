@@ -17,5 +17,10 @@ public interface SchemeRegionBudgetRepository extends JpaRepository<SchemeRegion
 
     Optional<SchemeRegionBudget> findByIdSchemeIdAndIdRegionId(UUID schemeId, Long regionId);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query(
+            "select b from SchemeRegionBudget b where b.id.schemeId = :schemeId and b.id.regionId = :regionId")
+    Optional<SchemeRegionBudget> lockBySchemeAndRegion(UUID schemeId, Long regionId);
+
     boolean existsByIdSchemeIdAndAllocatedGreaterThan(UUID schemeId, BigDecimal amount);
 }

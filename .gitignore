@@ -29,3 +29,4 @@ Thumbs.db
 # .env.example files are intentionally committed; .env files are not.
 graphify-out/
 .code-review-graph/
+backend/uploads/

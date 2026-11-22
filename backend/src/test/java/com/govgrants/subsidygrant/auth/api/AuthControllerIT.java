@@ -91,12 +91,12 @@ class AuthControllerIT extends BaseIT {
                 USING app_user u
                 WHERE ur.user_id = u.id
                   AND u.email NOT IN ('rahul@example.com', 'priya@example.com')
-                  AND u.username IS NOT NULL
+                  AND u.username LIKE 'user\\_%'
                 """);
         jdbc.update("""
                 DELETE FROM app_user
                 WHERE email NOT IN ('rahul@example.com', 'priya@example.com')
-                  AND username IS NOT NULL
+                  AND username LIKE 'user\\_%'
                 """);
     }
 

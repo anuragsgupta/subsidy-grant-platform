@@ -1,20 +1,22 @@
 package com.govgrants.subsidygrant.application.api;
 
-import com.govgrants.subsidygrant.enums.ApplicationStatus;
-import jakarta.validation.constraints.*;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.*;
+
 import java.math.BigDecimal;
 import java.util.UUID;
 
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class CreateApplicationRequest {
-    @NotNull(message = "Beneficiary ID is required")
+    /** Optional for beneficiaries (resolved from the logged-in user); required for admins. */
     private UUID beneficiaryId;
 
     @NotNull(message = "Scheme ID is required")
     private UUID schemeId;
 
-    @NotBlank(message = "Reference number is required")
+    /** Optional; generated when blank. */
     @Size(max = 40)
     private String referenceNo;
 
@@ -22,5 +24,6 @@ public class CreateApplicationRequest {
     @DecimalMin(value = "0.01", message = "Requested amount must be greater than zero")
     private BigDecimal requestedAmount;
 
-    private ApplicationStatus status;
+    /** true (default) submits immediately; false saves a DRAFT. */
+    private Boolean submit;
 }

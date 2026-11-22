@@ -75,6 +75,16 @@ public class BeneficiaryService {
     }
 
     @Transactional(readOnly = true)
+    public java.util.Optional<BeneficiaryResponse> getByUserId(UUID userId) {
+        return beneficiaryRepository.findByUserId(userId).map(beneficiaryMapper::toResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<BeneficiarySummaryResponse> listByRegionCodes(java.util.Collection<String> regionCodes, Pageable pageable) {
+        return beneficiaryRepository.findByRegionCodeIn(regionCodes, pageable).map(beneficiaryMapper::toSummaryResponse);
+    }
+
+    @Transactional(readOnly = true)
     public BeneficiaryResponse getById(UUID id) {
         return beneficiaryMapper.toResponse(beneficiaryRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Beneficiary not found: " + id)));

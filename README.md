@@ -48,16 +48,29 @@ proxied to the backend at `http://localhost:8080` by Vite, so no backend URL is
 needed in the browser. Set `VITE_API_BASE_URL` in `frontend/.env` only when the
 frontend is hosted separately from the API.
 
-### Demo beneficiary login
+### Demo logins
 
-The database migration seeds a beneficiary account for local demos:
+Flyway seeds demo accounts (Madhya Pradesh: districts Bhopal `MP-BPL`, Vidisha `MP-VID`, Indore `MP-IND`):
 
-| Username | Password | Role |
-|---|---|---|
-| `beneficiary` | `Beneficiary123` | Beneficiary |
+| Username | Password | Role | Scope |
+|---|---|---|---|
+| `beneficiary`, `priya` | `Beneficiary123` | Beneficiary | own profile |
+| `fo_bhopal`, `fo_vidisha` | `Officer123` | Field officer | one district |
+| `do_bhopal`, `do_bhopal2`, `do_vidisha`, `do_vidisha2` | `Officer123` | District officer | one district (two per district for high-risk second review) |
+| `finance` | `Officer123` | Finance approver | state `MP` (all districts) |
+| `admin` | `Officer123` | Administrator | global |
 
-The same demo password works for the optional seeded user `priya`. These are
-demo credentials only and must be replaced before any real deployment.
+These are demo credentials only and must be replaced before any real deployment.
+
+### Verification workflow (Milestone 2)
+
+`DRAFT → SUBMITTED →` eligibility scoring and risk tier `→ FIELD_PENDING` (auto-assigned field officer)
+`→ DISTRICT_REVIEW →` LOW: `APPROVED` · MEDIUM: `FINANCE_REVIEW → APPROVED` · HIGH: `SECOND_REVIEW → FINANCE_REVIEW → APPROVED`.
+Insufficient budget parks the application in `BUDGET_HOLD` (admin resumes). The transition table lives in
+`ApplicationTransitionPolicy`; every change goes through `ApplicationWorkflowService`.
+
+Uploads (documents, field photos) go to Supabase Storage via its S3 API and fall back to `backend/uploads/`
+when storage is unavailable.
 
 ## Requirements
 

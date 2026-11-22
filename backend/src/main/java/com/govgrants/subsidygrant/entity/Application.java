@@ -48,8 +48,27 @@ public class Application {
     @Column(name = "risk_tier", length = 10)
     private RiskTier riskTier;
 
-    @Column(name = "verification_level", length = 20)
-    private String verificationLevel;
+    @Column(name = "region_id")
+    private Long regionId;
+
+    @Column(name = "approved_amount", precision = 14, scale = 2)
+    private BigDecimal approvedAmount;
+
+    @Column(name = "assigned_field_officer_id")
+    private UUID assignedFieldOfficerId;
+
+    @Column(name = "assigned_at")
+    private Instant assignedAt;
+
+    @Column(name = "last_public_remark")
+    private String lastPublicRemark;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "budget_hold_resume_status", length = 30)
+    private ApplicationStatus budgetHoldResumeStatus;
+
+    @Column(name = "decided_at")
+    private Instant decidedAt;
 
     @Column(name = "pending_since")
     private Instant pendingSince;

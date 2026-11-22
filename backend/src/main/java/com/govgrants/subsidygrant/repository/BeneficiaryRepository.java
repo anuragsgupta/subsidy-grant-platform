@@ -23,5 +23,7 @@ public interface BeneficiaryRepository extends JpaRepository<Beneficiary, UUID> 
 
     Page<Beneficiary> findByRegionCode(String regionCode, Pageable pageable);
 
+    Page<Beneficiary> findByRegionCodeIn(java.util.Collection<String> regionCodes, Pageable pageable);
+
     Page<Beneficiary> findByBeneficiaryType(BeneficiaryType beneficiaryType, Pageable pageable);
 }
