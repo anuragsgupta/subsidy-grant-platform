@@ -8,6 +8,9 @@ export interface ApplicationSummary {
   schemeCode: string;
   requestedAmount: number;
   status: ApplicationStatus;
+  eligibilityScore?: number | null;
+  riskTier?: 'LOW' | 'MEDIUM' | 'HIGH' | null;
+  verificationLevel?: 'FIELD' | 'DISTRICT' | 'FINANCE' | null;
   createdAt: string;
 }
 export interface Application extends ApplicationSummary {
@@ -17,7 +20,7 @@ export interface Application extends ApplicationSummary {
   eligibilityScore?: number | null;
   eligibilityDecision?: 'ELIGIBLE' | 'INELIGIBLE' | 'PENDING' | 'CLARIFICATION_REQUIRED';
   eligibilityExplanation?: string[];
-  verificationLevel?: string | null;
+  verificationLevel?: 'FIELD' | 'DISTRICT' | 'FINANCE' | null;
   auditHistory?: AuditEvent[];
 }
 export interface CreateApplicationRequest {
@@ -26,6 +29,17 @@ export interface CreateApplicationRequest {
   referenceNo: string;
   requestedAmount: number;
 }
+export interface ApplicationStatusHistory {
+  id: string;
+  applicationId: string;
+  fromStatus: ApplicationStatus | null;
+  toStatus: ApplicationStatus;
+  actorId: string | null;
+  action: string;
+  comment: string | null;
+  occurredAt: string;
+}
+
 export interface AuditEvent {
   id: number | string;
   occurredAt: string;
