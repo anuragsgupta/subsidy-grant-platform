@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+coverage/
+.venv/
+__pycache__/
+*.min.js
+*.lock
+package-lock.json
+pnpm-lock.yaml
+.env*
+graphify-out/
+.code-review-graph/

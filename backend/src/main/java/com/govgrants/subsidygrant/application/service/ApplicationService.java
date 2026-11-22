@@ -12,6 +12,9 @@ import com.govgrants.subsidygrant.application.mapper.ApplicationMapper;
 import com.govgrants.subsidygrant.common.exception.BusinessRuleException;
 import com.govgrants.subsidygrant.common.exception.DuplicateResourceException;
 import com.govgrants.subsidygrant.common.exception.ResourceNotFoundException;
+import com.govgrants.subsidygrant.common.domain.ActorContext;
+import com.govgrants.subsidygrant.audit.service.AuditEntry;
+import com.govgrants.subsidygrant.audit.service.AuditService;
 import com.govgrants.subsidygrant.entity.Application;
 import com.govgrants.subsidygrant.entity.Beneficiary;
 import com.govgrants.subsidygrant.entity.Scheme;
@@ -31,6 +34,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.UUID;
 import java.time.LocalDate;
@@ -55,6 +59,9 @@ public class ApplicationService {
     private final EligibilityEvaluator eligibilityEvaluator;
     private final RiskTierPolicy riskTierPolicy;
     private final SettingsCacheService settingsCacheService;
+
+    @Autowired(required = false)
+    private AuditService auditService;
 
     public ApplicationService(ApplicationRepository applicationRepository,
                                BeneficiaryRepository beneficiaryRepository,
@@ -137,13 +144,20 @@ public class ApplicationService {
         outcome.criterionResults().forEach(result -> eligibilityResultRepository.save(EligibilityResult.builder()
                 .applicationId(application.getId()).criterionId(result.criterionId()).passed(result.passed())
                 .pointsAwarded(result.pointsAwarded()).beneficiaryValue(result.beneficiaryValue()).build()));
-        application.setSubmittedAt(Instant.now());
-        application.setPendingSince(Instant.now());
+        Instant submittedAt = Instant.now();
+        application.setSubmittedAt(submittedAt);
+        application.setPendingSince(submittedAt);
+        ActorContext submitActor = actorContextFromSecurityContext();
+        if (submitActor != null) application.setActedBy(submitActor.userId());
+        ApplicationStatus fromStatus = application.getStatus();
+        application.setStatus(ApplicationStatus.SUBMITTED);
         if (outcome.autoRejected()) {
             application.setStatus(ApplicationStatus.REJECTED);
+            application.setPendingSince(null);
             application.setDecisionComment("Mandatory eligibility criteria failed: "
                     + String.join(", ", outcome.failedMandatoryDescriptions()));
-            recordHistory(application, ApplicationStatus.SUBMITTED, "AUTO_REJECT", application.getDecisionComment());
+            recordHistory(application, fromStatus, "AUTO_REJECT", application.getDecisionComment());
+            recordAudit(application, fromStatus, "APPLICATION_AUTO_REJECT", application.getDecisionComment());
         } else {
             RiskTier tier = riskTierPolicy.determine(outcome.score(), application.getRequestedAmount(),
                     new SettingsSnapshot(settingsCacheService.getInt("risk.low.minScore"),
@@ -154,12 +168,17 @@ public class ApplicationService {
             application.setVerificationLevel(tier == RiskTier.LOW ? "FIELD"
                     : tier == RiskTier.MEDIUM ? "DISTRICT" : "FINANCE");
             application.setStatus(ApplicationStatus.UNDER_REVIEW);
-            recordHistory(application, ApplicationStatus.SUBMITTED, "SUBMIT", "Application submitted for verification");
+            recordHistory(application, fromStatus, "SUBMIT", "Application submitted for verification");
+            recordAudit(application, fromStatus, "APPLICATION_SUBMIT", "Application submitted for verification");
         }
         return applicationMapper.toResponse(applicationRepository.save(application));
     }
 
     public ApplicationResponse decide(UUID id, ApplicationDecisionRequest request) {
+        return decide(id, request, actorContextFromSecurityContext());
+    }
+
+    public ApplicationResponse decide(UUID id, ApplicationDecisionRequest request, ActorContext actor) {
         Application application = applicationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found: " + id));
         ApplicationStatus current = application.getStatus();
@@ -174,18 +193,28 @@ public class ApplicationService {
             case ESCALATE -> current;
         };
         if (request.getAction() == ApplicationDecisionRequest.DecisionAction.ESCALATE) {
-            escalate(application, request.getComment());
+            if (application.getEscalatedAt() == null) {
+                escalate(application, request.getComment());
+                if (actor != null) application.setActedBy(actor.userId());
+                recordAudit(application, current, "APPLICATION_ESCALATE", request.getComment(), actor);
+            }
             return applicationMapper.toResponse(applicationRepository.save(application));
         }
         transitionValidator.validate(current, next);
         application.setStatus(next);
         application.setDecisionComment(request.getComment());
         application.setPendingSince(next == ApplicationStatus.REJECTED ? null : Instant.now());
+        if (actor != null) application.setActedBy(actor.userId());
         recordHistory(application, current, request.getAction().name(), request.getComment());
+        recordAudit(application, current, "APPLICATION_" + request.getAction().name(), request.getComment(), actor);
         return applicationMapper.toResponse(applicationRepository.save(application));
     }
 
     public ApplicationEscalationResponse escalateApplication(UUID id, String comment) {
+        return escalateApplication(id, comment, actorContextFromSecurityContext());
+    }
+
+    public ApplicationEscalationResponse escalateApplication(UUID id, String comment, ActorContext actor) {
         Application application = applicationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found: " + id));
         if (!Set.of(ApplicationStatus.SUBMITTED, ApplicationStatus.UNDER_REVIEW,
@@ -194,7 +223,11 @@ public class ApplicationService {
                     "Only pending applications can be escalated");
         }
 
-        escalate(application, comment);
+        if (application.getEscalatedAt() == null) {
+            escalate(application, comment);
+            if (actor != null) application.setActedBy(actor.userId());
+            recordAudit(application, application.getStatus(), "APPLICATION_ESCALATE", comment, actor);
+        }
         applicationRepository.save(application);
         return ApplicationEscalationResponse.builder().applicationId(id).status(application.getStatus())
                 .escalationCount(application.getEscalationCount()).escalatedAt(application.getEscalatedAt()).build();
@@ -206,10 +239,18 @@ public class ApplicationService {
         List<Application> overdue = applicationRepository.findPendingBefore(
                 Set.of(ApplicationStatus.SUBMITTED, ApplicationStatus.UNDER_REVIEW,
                         ApplicationStatus.ON_HOLD, ApplicationStatus.CLARIFICATION_REQUIRED), cutoff);
-        overdue.forEach(application -> escalate(application, "Automatically escalated after "
-                + days + " days without a decision"));
+        int escalated = 0;
+        for (Application application : overdue) {
+            if (application.getEscalatedAt() == null) {
+                ApplicationStatus fromStatus = application.getStatus();
+                escalate(application, "Automatically escalated after " + days + " days without a decision");
+                recordAudit(application, fromStatus, "APPLICATION_AUTO_ESCALATE",
+                        application.getDecisionComment(), null);
+                escalated++;
+            }
+        }
         applicationRepository.saveAll(overdue);
-        return overdue.size();
+        return escalated;
     }
 
     @Transactional(readOnly = true)
@@ -222,7 +263,9 @@ public class ApplicationService {
         if (application.getEscalatedAt() != null) {
             return;
         }
-        application.setEscalatedAt(Instant.now());
+        Instant now = Instant.now();
+        application.setEscalatedAt(now);
+        application.setPendingSince(now);
         application.setEscalationCount(application.getEscalationCount() + 1);
         application.setDecisionComment(comment);
         recordHistory(application, application.getStatus(), "ESCALATE", comment);
@@ -236,6 +279,39 @@ public class ApplicationService {
         historyRepository.save(ApplicationStatusHistory.builder().applicationId(application.getId())
                 .fromStatus(from).toStatus(application.getStatus()).actorId(actorId)
                 .action(action).comment(comment).build());
+    }
+
+    private void recordAudit(Application application, ApplicationStatus fromStatus,
+                             String action, String comment) {
+        recordAudit(application, fromStatus, action, comment, actorContextFromSecurityContext());
+    }
+
+    private void recordAudit(Application application, ApplicationStatus fromStatus,
+                             String action, String comment, ActorContext actor) {
+        if (auditService == null) return;
+        AuditEntry entry = new AuditEntry(
+                action,
+                "APPLICATION",
+                application.getId() == null ? null : application.getId().toString(),
+                application.getReferenceNo(),
+                java.util.Map.of("status", fromStatus == null ? "" : fromStatus.name()),
+                java.util.Map.of("status", application.getStatus().name(), "comment", comment == null ? "" : comment),
+                comment);
+        if (actor != null && actor.userId() != null) {
+            auditService.record(entry, actor);
+        } else {
+            auditService.recordSystem(entry);
+        }
+    }
+
+    private ActorContext actorContextFromSecurityContext() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !(authentication.getPrincipal() instanceof UUID userId)) return null;
+        String role = authentication.getAuthorities().stream()
+                .findFirst()
+                .map(authority -> authority.getAuthority().replaceFirst("^ROLE_", ""))
+                .orElse(null);
+        return new ActorContext(userId, role, List.of(), null, null);
     }
 
     @Transactional(readOnly = true)

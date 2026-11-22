@@ -73,12 +73,12 @@ fi
 
 cd "$BACKEND_DIR"
 
-# echo "Starting backend with $JAVA_VERSION"
-# echo "API: http://localhost:8080/api/v1"
-# echo "Swagger: http://localhost:8080/swagger-ui/index.html"
+echo "Starting backend with $JAVA_VERSION"
+echo "API: http://localhost:8080/api/v1"
+echo "Swagger: http://localhost:8080/swagger-ui/index.html"
 
-# echo ""
-# exec ./mvnw spring-boot:run
-./mvnw -q -Dtest='EligibilityEvaluatorTest,RiskTierPolicyTest,ApplicationStatusTransitionValidatorTest' test
-./mvnw -q -DskipTests package
-./mvnw -q test
+echo ""
+exec ./mvnw spring-boot:run
+# ./mvnw -q -Dtest='EligibilityEvaluatorTest,RiskTierPolicyTest,ApplicationStatusTransitionValidatorTest' test
+# ./mvnw -q -DskipTests package
+# ./mvnw -q test

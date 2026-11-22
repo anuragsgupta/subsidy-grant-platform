@@ -65,7 +65,8 @@ export class ApiError extends Error {
 // ---------------------------------------------------------------------------
 
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  // The dev proxy handles /api requests when no explicit URL is configured.
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
   headers: { 'Content-Type': 'application/json' },
 });
 

@@ -27,3 +27,5 @@ Thumbs.db
 
 # ── Secrets ───────────────────────────────────────────────────────────────────
 # .env.example files are intentionally committed; .env files are not.
+graphify-out/
+.code-review-graph/

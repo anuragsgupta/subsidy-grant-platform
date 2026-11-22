@@ -123,6 +123,12 @@ export default function LoginPage() {
               )}
             </Button>
 
+            <div className="rounded-md border border-blue-100 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+              <p className="font-medium">Demo beneficiary account</p>
+              <p>Username: <code>beneficiary</code></p>
+              <p>Password: <code>Beneficiary123</code></p>
+            </div>
+
             <p className="text-center text-sm text-text-secondary">
               New beneficiary?{' '}
               <Link to="/register" className="text-gov-blue font-medium hover:underline">

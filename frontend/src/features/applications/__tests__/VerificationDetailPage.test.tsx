@@ -5,10 +5,11 @@ import { Route, Routes } from 'react-router-dom';
 import { renderWithProviders } from '../../../test/test-utils';
 
 const getApplication = vi.fn();
-const setStatus = vi.fn();
+const decide = vi.fn();
+const escalate = vi.fn();
 const queryAudit = vi.fn();
 const useAuth = vi.fn();
-vi.mock('../services/application.service', () => ({ applicationService: { get: (...args: unknown[]) => getApplication(...args), setStatus: (...args: unknown[]) => setStatus(...args) } }));
+vi.mock('../services/application.service', () => ({ applicationService: { get: (...args: unknown[]) => getApplication(...args), decide: (...args: unknown[]) => decide(...args), escalate: (...args: unknown[]) => escalate(...args) } }));
 vi.mock('../../audit/services/audit.service', () => ({ auditService: { queryAudit: (...args: unknown[]) => queryAudit(...args) } }));
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => useAuth() }));
 import VerificationDetailPage from '../pages/VerificationDetailPage';
@@ -23,14 +24,16 @@ describe('VerificationDetailPage', () => {
     const user = userEvent.setup();
     useAuth.mockReturnValue({ user: { role: 'FIELD_OFFICER' } });
     getApplication.mockResolvedValue(item);
-    setStatus.mockResolvedValue({ ...item, status: 'FIELD_VERIFIED' });
+    decide.mockResolvedValue({ ...item, status: 'FIELD_VERIFIED' });
     queryAudit.mockResolvedValue({ content: [], currentPage: 0, pageSize: 20, totalElements: 0, totalPages: 0, last: true });
     renderPage();
     const approve = await screen.findByRole('button', { name: 'Approve' });
-    expect(approve).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Escalate' })).toBeDisabled();
-    await user.click(approve);
-    await waitFor(() => expect(setStatus).toHaveBeenCalledWith('a1', 'FIELD_VERIFIED'));
+    expect(approve).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: 'Decision comment' }), 'Field inspection completed');
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Escalate' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith('a1', 'APPROVE', 'Field inspection completed'));
     expect(await screen.findByRole('status')).toHaveTextContent(/updated to FIELD_VERIFIED/);
   });
   it('disables invalid approve/clarification actions and permits rejection where valid', async () => {
@@ -41,16 +44,17 @@ describe('VerificationDetailPage', () => {
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Request clarification' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled();
-    expect(setStatus).not.toHaveBeenCalled();
+    expect(decide).not.toHaveBeenCalled();
   });
   it('supports request clarification at field review and rejects invalid actions', async () => {
     const user = userEvent.setup();
     useAuth.mockReturnValue({ user: { role: 'FIELD_OFFICER' } });
     getApplication.mockResolvedValue(item);
-    setStatus.mockResolvedValue({ ...item, status: 'CLARIFICATION_REQUIRED' });
+    decide.mockResolvedValue({ ...item, status: 'CLARIFICATION_REQUIRED' });
     queryAudit.mockResolvedValue({ content: [], currentPage: 0, pageSize: 20, totalElements: 0, totalPages: 0, last: true });
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Request clarification' }));
-    await waitFor(() => expect(setStatus).toHaveBeenCalledWith('a1', 'CLARIFICATION_REQUIRED'));
+    await user.type(await screen.findByRole('textbox', { name: 'Decision comment' }), 'Please provide supporting documents');
+    await user.click(screen.getByRole('button', { name: 'Request clarification' }));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith('a1', 'CLARIFICATION', 'Please provide supporting documents'));
   });
 });
