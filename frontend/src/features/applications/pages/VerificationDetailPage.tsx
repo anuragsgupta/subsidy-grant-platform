@@ -5,9 +5,8 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { ApiError } from '../../../services/api-client';
 import { Button } from '../../../components/ui/button';
 import { QueryState } from '../../../components/states/QueryState';
-import { auditService } from '../../audit/services/audit.service';
 import { applicationService } from '../services/application.service';
-import { currentLevel, statusForAction } from '../services/workflow-adapter';
+import { currentLevel, levelForStatus, roleForLevel, statusForAction } from '../services/workflow-adapter';
 import type { WorkflowAction } from '../services/workflow-adapter';
 
 export default function VerificationDetailPage() {
@@ -18,7 +17,7 @@ export default function VerificationDetailPage() {
   const [comment, setComment] = useState('');
   const appQuery = useQuery({ queryKey: ['applications', id], queryFn: () => applicationService.get(id), enabled: Boolean(id) });
   const app = appQuery.data;
-  const history = useQuery({ queryKey: ['applications', id, 'history'], queryFn: () => auditService.queryAudit({ referenceNo: app?.referenceNo, page: 0, size: 100 }), enabled: Boolean(app?.referenceNo) });
+  const history = useQuery({ queryKey: ['applications', id, 'history'], queryFn: () => applicationService.history(id), enabled: Boolean(id) });
   const action = useMutation({
     mutationFn: async ({ kind, note }: { kind: WorkflowAction | 'escalate'; note: string }) => {
       if (kind === 'escalate') {
@@ -45,7 +44,8 @@ export default function VerificationDetailPage() {
     action.mutate({ kind, note: comment.trim() });
   };
   const canAct = Boolean(user && ['ADMIN', 'FIELD_OFFICER', 'DISTRICT_OFFICER', 'FINANCE_APPROVER'].includes(user.role));
-  const canEscalate = Boolean(app && ['SUBMITTED', 'UNDER_REVIEW', 'CLARIFICATION_REQUIRED', 'ON_HOLD'].includes(app.status));
+  const escalationLevel = app ? levelForStatus(app.status, app.verificationLevel) : null;
+  const canEscalate = Boolean(app && user && escalationLevel && roleForLevel(escalationLevel) === user.role && ['SUBMITTED', 'UNDER_REVIEW', 'CLARIFICATION_REQUIRED', 'ON_HOLD'].includes(app.status));
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
@@ -55,10 +55,10 @@ export default function VerificationDetailPage() {
           <header>
             <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">Verification review · {app.referenceNo}</p>
             <h1 className="mt-1 text-3xl font-semibold">{app.beneficiaryFullName}</h1>
-            <p className="mt-2 text-slate-600">{app.schemeName} · Current owner level: {currentLevel(app.status)}</p>
+            <p className="mt-2 text-slate-600">{app.schemeName} ·             current owner level: {currentLevel(app.status, app.verificationLevel)}</p>
           </header>
           <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[['Status', app.status.replace(/_/g, ' ')], ['Requested grant', `₹${app.requestedAmount.toLocaleString()}`], ['Eligibility score', app.eligibilityScore == null ? 'Not returned' : `${app.eligibilityScore}/100`], ['Assigned level', app.verificationLevel || currentLevel(app.status)]].map(([label, value]) => (
+            {[['Status', app.status.replace(/_/g, ' ')], ['Requested grant', `₹${app.requestedAmount.toLocaleString()}`], ['Eligibility score', app.eligibilityScore == null ? 'Not returned' : `${app.eligibilityScore}/100`], ['Assigned level', app.verificationLevel || currentLevel(app.status, app.verificationLevel)]].map(([label, value]) => (
               <div key={label} className="rounded-xl border bg-white p-4"><p className="text-sm text-slate-500">{label}</p><p className="mt-1 font-semibold">{value}</p></div>
             ))}
           </section>
@@ -79,8 +79,8 @@ export default function VerificationDetailPage() {
           <section className="rounded-xl border bg-white p-6">
             <h2 className="text-lg font-semibold">Audit history</h2>
             {history.isLoading && <p className="mt-3 text-sm text-slate-500">Loading history…</p>}
-            {history.isError && <p role="alert" className="mt-3 text-sm text-amber-800">History could not be loaded. The audit endpoint is restricted to administrators.</p>}
-            {history.data?.content.length ? <ol className="mt-4 space-y-4 border-l pl-5">{history.data.content.map((event) => <li key={event.id} className="relative"><span className="absolute -left-[1.57rem] top-1 h-2.5 w-2.5 rounded-full bg-blue-600" /><p className="font-medium">{event.action.replace(/_/g, ' ')}</p><p className="text-sm text-slate-600">{event.remark || event.actorRole || 'System'} · {new Date(event.occurredAt).toLocaleString()}</p></li>)}</ol> : !history.isLoading && !history.isError && <p className="mt-3 text-sm text-slate-600">No audit events recorded.</p>}
+            {history.isError && <p role="alert" className="mt-3 text-sm text-amber-800">The application audit timeline could not be loaded.</p>}
+            {history.data?.length ? <ol className="mt-4 space-y-4 border-l pl-5">{history.data.map((event) => <li key={event.id} className="relative"><span className="absolute -left-[1.57rem] top-1 h-2.5 w-2.5 rounded-full bg-blue-600" /><p className="font-medium">{event.action.replace(/_/g, ' ')}</p><p className="text-sm text-slate-600">{event.comment || event.toStatus.replace(/_/g, ' ').toLowerCase()} · {new Date(event.occurredAt).toLocaleString()}</p></li>)}</ol> : !history.isLoading && !history.isError && <p className="mt-3 text-sm text-slate-600">No audit events recorded.</p>}
           </section>
         </>}
       </QueryState>

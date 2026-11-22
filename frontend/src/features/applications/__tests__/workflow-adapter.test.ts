@@ -10,10 +10,15 @@ describe('workflow adapter', () => {
     expect(statusForAction('SUBMITTED', 'BENEFICIARY', 'approve')).toBeNull();
   });
   it('permits rejection and clarification only for valid workflow states', () => {
-    expect(statusForAction('SUBMITTED', 'ADMIN', 'reject')).toBe('REJECTED');
+    expect(statusForAction('UNDER_REVIEW', 'FIELD_OFFICER', 'reject', 'FIELD')).toBe('REJECTED');
     expect(statusForAction('UNDER_REVIEW', 'FIELD_OFFICER', 'clarification')).toBe('CLARIFICATION_REQUIRED');
     expect(statusForAction('COMPLETED', 'ADMIN', 'reject')).toBeNull();
     expect(statusForAction('FIELD_VERIFIED', 'FIELD_OFFICER', 'clarification')).toBeNull();
+  });
+  it('routes stage approvals to district and finance roles', () => {
+    expect(statusForAction('FIELD_VERIFIED', 'DISTRICT_OFFICER', 'approve', 'FIELD')).toBe('DISTRICT_APPROVED');
+    expect(statusForAction('DISTRICT_APPROVED', 'FINANCE_APPROVER', 'approve', 'DISTRICT')).toBe('FINANCE_APPROVED');
+    expect(statusForAction('FIELD_VERIFIED', 'FIELD_OFFICER', 'approve', 'FIELD')).toBeNull();
   });
   it('maps current status to a display level without claiming backend assignment', () => {
     expect(currentLevel('UNDER_REVIEW')).toBe('FIELD');

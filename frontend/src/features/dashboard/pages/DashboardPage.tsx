@@ -1,44 +1,11 @@
-import { useAuth } from '../../../contexts/AuthContext';
-import { AdminDashboard } from '../components/AdminDashboard';
-import { BeneficiaryDashboard } from '../components/BeneficiaryDashboard';
-import { DistrictOfficerDashboard } from '../components/DistrictOfficerDashboard';
-import { FieldOfficerDashboard } from '../components/FieldOfficerDashboard';
-import { FinanceApproverDashboard } from '../components/FinanceApproverDashboard';
-import { PermissionDeniedState } from '../../../components/states/PermissionDeniedState';
-
-/**
- * Entry point for the /dashboard route.
- *
- * Renders the appropriate role-specific dashboard based on the authenticated
- * user's role.  Returns null while the session is still initialising (the
- * router's <ProtectedRoute> wrapper prevents the shell from rendering this
- * page at all during that window, so null here is a safe fallback).
- *
- * This file is the default export so the router can code-split it with
- * React.lazy().
- */
-export default function DashboardPage() {
-  const { user } = useAuth();
-
-  // Session not yet initialised — ProtectedRoute should prevent this,
-  // but guard defensively to avoid rendering with a null user.
-  if (!user) return null;
-
-  switch (user.role) {
-    case 'ADMIN':
-      return <AdminDashboard />;
-    case 'BENEFICIARY':
-      return <BeneficiaryDashboard />;
-    case 'FIELD_OFFICER':
-      return <FieldOfficerDashboard />;
-    case 'DISTRICT_OFFICER':
-      return <DistrictOfficerDashboard />;
-    case 'FINANCE_APPROVER':
-      return <FinanceApproverDashboard />;
-    default:
-      // TypeScript exhaustiveness: `user.role` is typed as UserRole so this
-      // branch is unreachable in practice, but it satisfies the type-checker
-      // and handles any future role value that hasn't been wired up yet.
-      return <PermissionDeniedState />;
-  }
+import { useEffect,useState } from 'react'; import { Link } from 'react-router-dom'; import { FileText,Users,ClipboardList,Activity,Plus,UserCog,Map,ShieldCheck } from 'lucide-react';
+import { Card,CardContent,CardHeader,CardTitle } from '../../../components/ui/card'; import { Button } from '../../../components/ui/button'; import { schemeService,userService,auditService,applicationService } from '../../../services/domain.service'; import type { SchemeSummary,UserSummary,AuditLog,ApplicationSummary } from '../../../types/backend'; import { StatusBadge } from '../../../components/ui/StatusBadge'; import { useAuth } from '../../../contexts/AuthContext';
+export default function DashboardPage(){const {user}=useAuth();const [schemes,setSchemes]=useState<SchemeSummary[]>([]);const [users,setUsers]=useState<UserSummary[]>([]);const [applications,setApplications]=useState<ApplicationSummary[]>([]);const [audits,setAudits]=useState<AuditLog[]>([]);const [loading,setLoading]=useState(true);
+ useEffect(()=>{Promise.allSettled([schemeService.list(0,100),userService.list(new URLSearchParams({page:'0',size:'100'})),applicationService.list(0,100),auditService.list(new URLSearchParams({page:'0',size:'5'}))]).then(r=>{if(r[0].status==='fulfilled')setSchemes(r[0].value.content);if(r[1].status==='fulfilled')setUsers(r[1].value.content);if(r[2].status==='fulfilled')setApplications(r[2].value.content);if(r[3].status==='fulfilled')setAudits(r[3].value.content)}).finally(()=>setLoading(false))},[]);
+ const counts=[{label:'Total schemes',value:schemes.length,icon:FileText},{label:'Active schemes',value:schemes.filter(s=>s.status==='OPEN').length,icon:ShieldCheck},{label:'Registered users',value:users.length,icon:Users},{label:'Total applications',value:applications.length,icon:ClipboardList}];
+ const statusCounts=['DRAFT','OPEN','PAUSED','CLOSED'].map(s=>({status:s,count:schemes.filter(x=>x.status===s).length}));
+ return <div className="flex flex-col gap-5"><div><h1 className="text-2xl font-semibold">Administration overview</h1><p className="mt-1 text-sm text-text-secondary">Live operational summary from available backend services.</p></div>
+ <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{counts.map(({label,value,icon:Icon})=>{const unavailable=loading&&value===0;return <Card key={label} className="border-gov-border"><CardContent className="flex items-center justify-between p-5"><div><p className="text-sm text-text-secondary">{label}</p><p className="mt-1 text-3xl font-semibold">{unavailable?'—':value}</p></div><div className="rounded-md bg-gov-blue/10 p-3 text-gov-blue"><Icon size={22}/></div></CardContent></Card>})}</div>
+ <div className="grid gap-4 lg:grid-cols-3"><Card className="border-gov-border lg:col-span-2"><CardHeader><CardTitle className="text-base">Scheme status distribution</CardTitle></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-4">{statusCounts.map(x=><div key={x.status} className="rounded-md border border-gov-border p-3"><div className="mb-2"><StatusBadge status={x.status}/></div><p className="text-2xl font-semibold">{x.count}</p></div>)}</div></CardContent></Card><Card className="border-gov-border"><CardHeader><CardTitle className="text-base">Quick actions</CardTitle></CardHeader><CardContent className="grid gap-2">{(['FIELD_OFFICER','DISTRICT_OFFICER','FINANCE_APPROVER'].includes(user?.role || ''))?<Button asChild variant="outline" className="justify-start"><Link to="/verification"><ClipboardList size={16}/>Open verification queue</Link></Button>:<><Button asChild variant="outline" className="justify-start"><Link to="/schemes"><Plus size={16}/>Manage schemes</Link></Button>{user?.role==='ADMIN'&&<><Button asChild variant="outline" className="justify-start"><Link to="/admin/users"><UserCog size={16}/>Manage users</Link></Button><Button asChild variant="outline" className="justify-start"><Link to="/admin/regions"><Map size={16}/>Manage regions</Link></Button></>}</>}</CardContent></Card></div>
+ <div className="grid gap-4 xl:grid-cols-5"><Card className="border-gov-border xl:col-span-3"><CardHeader><CardTitle className="text-base">Recent schemes</CardTitle></CardHeader><CardContent>{schemes.length===0?<p className="text-sm text-text-secondary">No scheme records available.</p>:<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="text-left text-xs uppercase text-text-secondary"><tr><th className="pb-2">Scheme</th><th className="pb-2">Status</th><th className="pb-2">Period</th></tr></thead><tbody className="divide-y divide-gov-border">{schemes.slice(0,5).map(s=><tr key={s.id}><td className="py-3"><p className="font-medium">{s.name}</p><p className="text-xs text-text-secondary">{s.code}</p></td><td className="py-3"><StatusBadge status={s.status}/></td><td className="py-3">{s.startDate} – {s.endDate}</td></tr>)}</tbody></table></div>}</CardContent></Card><Card className="border-gov-border xl:col-span-2"><CardHeader><CardTitle className="text-base">Recent audit activity</CardTitle></CardHeader><CardContent>{audits.length===0?<p className="text-sm text-text-secondary">No audit activity available.</p>:<div className="space-y-3">{audits.map(a=><div key={a.id} className="border-b border-gov-border pb-3 last:border-0"><div className="flex items-start gap-2"><Activity size={16} className="mt-0.5 text-gov-blue"/><div><p className="text-sm font-medium">{a.action.replace(/_/g,' ')}</p><p className="text-xs text-text-secondary">{a.entityType} · {new Date(a.occurredAt).toLocaleString()}</p></div></div></div>)}</div>}</CardContent></Card></div></div>
 }
