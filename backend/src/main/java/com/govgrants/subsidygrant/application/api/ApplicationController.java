@@ -4,8 +4,11 @@ import com.govgrants.subsidygrant.application.service.ApplicationService;
 import com.govgrants.subsidygrant.application.domain.ApplicationStatusHistory;
 import com.govgrants.subsidygrant.common.response.ApiResponse;
 import com.govgrants.subsidygrant.common.response.PagedResponse;
+import com.govgrants.subsidygrant.common.domain.ActorContext;
+import com.govgrants.subsidygrant.common.exception.AccessDeniedException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -60,18 +63,30 @@ public class ApplicationController {
     @PostMapping("/{id}/decision")
     @Operation(summary = "Approve, reject, clarify or escalate an application")
     public ApiResponse<ApplicationResponse> decision(
-            @PathVariable UUID id, @Valid @RequestBody ApplicationDecisionRequest request) {
+            @PathVariable UUID id, @Valid @RequestBody ApplicationDecisionRequest request,
+            HttpServletRequest httpRequest) {
+        ActorContext actor = (ActorContext) httpRequest.getAttribute("actorContext");
+        ApplicationResponse application = applicationService.getById(id);
+        requireDecisionRole(actor, application);
         return ApiResponse.success("Application decision recorded",
-                applicationService.decide(id, request));
+                applicationService.decide(id, request, actor));
     }
 
     @PostMapping("/{id}/escalate")
     @Operation(summary = "Escalate a pending application")
     public ApiResponse<ApplicationEscalationResponse> escalate(
             @PathVariable UUID id,
-            @RequestParam(defaultValue = "Application escalated for review") String comment) {
+            @RequestParam(defaultValue = "Application escalated for review") String comment,
+            HttpServletRequest httpRequest) {
+        ActorContext actor = (ActorContext) httpRequest.getAttribute("actorContext");
+        ApplicationResponse application = applicationService.getById(id);
+        requireDecisionRole(actor, application);
+        if (comment == null || comment.isBlank()) {
+            throw new com.govgrants.subsidygrant.common.exception.BusinessRuleException(
+                    "COMMENT_REQUIRED", "A nonblank comment is required");
+        }
         return ApiResponse.success("Application escalated successfully",
-                applicationService.escalateApplication(id, comment));
+                applicationService.escalateApplication(id, comment.trim(), actor));
     }
 
     @GetMapping("/{id}/history")
@@ -181,6 +196,19 @@ public class ApplicationController {
     // -------------------------------------------------------------------------
     // Delete — REQ-APP-09
     // -------------------------------------------------------------------------
+
+    private void requireDecisionRole(ActorContext actor, ApplicationResponse application) {
+        if (actor == null) throw new AccessDeniedException("Authentication required");
+        String requiredRole = switch (application.getVerificationLevel()) {
+            case "FIELD" -> "FIELD_OFFICER";
+            case "DISTRICT" -> "DISTRICT_OFFICER";
+            case "FINANCE" -> "FINANCE_APPROVER";
+            default -> null;
+        };
+        if (requiredRole == null || !actor.hasRole(requiredRole)) {
+            throw new AccessDeniedException("This application must be decided by the " + requiredRole + " role");
+        }
+    }
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Delete application")

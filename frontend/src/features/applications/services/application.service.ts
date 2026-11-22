@@ -18,4 +18,16 @@ async function setStatus(id: string, status: ApplicationStatus): Promise<Applica
   const { data } = await apiClient.patch<Application>(`/applications/${id}/status`, { status });
   return data;
 }
-export const applicationService = { list, get, create, setStatus };
+async function submit(id: string): Promise<Application> {
+  const { data } = await apiClient.post<Application>(`/applications/${id}/submit`);
+  return data;
+}
+async function decide(id: string, action: 'APPROVE' | 'REJECT' | 'CLARIFICATION' | 'ESCALATE', comment: string): Promise<Application> {
+  const { data } = await apiClient.post<Application>(`/applications/${id}/decision`, { action, comment });
+  return data;
+}
+async function escalate(id: string, comment: string): Promise<unknown> {
+  const { data } = await apiClient.post<unknown>(`/applications/${id}/escalate`, null, { params: { comment } });
+  return data;
+}
+export const applicationService = { list, get, create, setStatus, submit, decide, escalate };

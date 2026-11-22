@@ -3,9 +3,9 @@ import { currentLevel, statusForAction } from '../services/workflow-adapter';
 
 describe('workflow adapter', () => {
   it('allows role-appropriate approval transitions only', () => {
-    expect(statusForAction('UNDER_REVIEW', 'FIELD_OFFICER', 'approve')).toBe('FIELD_VERIFIED');
-    expect(statusForAction('FIELD_VERIFIED', 'DISTRICT_OFFICER', 'approve')).toBe('DISTRICT_APPROVED');
-    expect(statusForAction('DISTRICT_APPROVED', 'FINANCE_APPROVER', 'approve')).toBe('FINANCE_APPROVED');
+    expect(statusForAction('UNDER_REVIEW', 'FIELD_OFFICER', 'approve', 'FIELD')).toBe('FIELD_VERIFIED');
+    expect(statusForAction('UNDER_REVIEW', 'DISTRICT_OFFICER', 'approve', 'DISTRICT')).toBe('DISTRICT_APPROVED');
+    expect(statusForAction('UNDER_REVIEW', 'FINANCE_APPROVER', 'approve', 'FINANCE')).toBe('FINANCE_APPROVED');
     expect(statusForAction('COMPLETED', 'ADMIN', 'approve')).toBeNull();
     expect(statusForAction('SUBMITTED', 'BENEFICIARY', 'approve')).toBeNull();
   });
