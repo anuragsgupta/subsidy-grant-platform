@@ -1,219 +1,154 @@
 package com.govgrants.subsidygrant.application.api;
 
 import com.govgrants.subsidygrant.application.service.ApplicationService;
-import com.govgrants.subsidygrant.application.domain.ApplicationStatusHistory;
+import com.govgrants.subsidygrant.common.api.CurrentActor;
 import com.govgrants.subsidygrant.common.response.ApiResponse;
 import com.govgrants.subsidygrant.common.response.PagedResponse;
-import com.govgrants.subsidygrant.common.domain.ActorContext;
-import com.govgrants.subsidygrant.common.exception.AccessDeniedException;
+import com.govgrants.subsidygrant.eligibility.domain.EligibilityResult;
+import com.govgrants.subsidygrant.enums.ApplicationStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.UUID;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
-/**
- * REST controller for grant application management.
- *
- * Requirements: 19.1–19.9, 20.1–20.7, 21.1–21.3, 22.1–22.5, 24, 26, 27
- */
+/** Grant applications: submission, role-scoped lookups and admin workflow actions (REQ-APP-*). */
 @RestController
 @RequestMapping("/api/v1/applications")
 @Tag(name = "Applications", description = "Grant application management")
 public class ApplicationController {
 
-    private static final int DEFAULT_PAGE = 0;
-    private static final int DEFAULT_SIZE = 20;
-    private static final int MAX_SIZE = 100;
+    private final ApplicationService service;
 
-    private final ApplicationService applicationService;
-
-    public ApplicationController(ApplicationService applicationService) {
-        this.applicationService = applicationService;
+    public ApplicationController(ApplicationService service) {
+        this.service = service;
     }
 
-    // -------------------------------------------------------------------------
-    // Create — REQ-APP-01
-    // -------------------------------------------------------------------------
-
     @PostMapping
-    @Operation(summary = "Submit a grant application")
-    public ResponseEntity<ApiResponse<ApplicationResponse>> create(
-            @Valid @RequestBody CreateApplicationRequest request) {
-        ApplicationResponse response = applicationService.createApplication(request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success("Application created successfully", response));
+    @Operation(summary = "Create (and by default submit) an application")
+    public ResponseEntity<ApiResponse<ApplicationResponse>> create(@Valid @RequestBody CreateApplicationRequest request,
+                                                                   HttpServletRequest http) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Application created",
+                service.create(request, CurrentActor.require(http))));
     }
 
     @PostMapping("/{id}/submit")
-    @Operation(summary = "Submit a draft application and evaluate eligibility")
-    public ApiResponse<ApplicationResponse> submit(@PathVariable UUID id) {
-        return ApiResponse.success("Application submitted successfully",
-                applicationService.submitApplication(id));
+    @Operation(summary = "Submit a draft: scores eligibility and routes to a field officer")
+    public ApiResponse<ApplicationResponse> submit(@PathVariable UUID id, HttpServletRequest http) {
+        return ApiResponse.success("Application submitted", service.submit(id, CurrentActor.require(http)));
     }
 
-    @PostMapping("/{id}/decision")
-    @Operation(summary = "Approve, reject, clarify or escalate an application")
-    public ApiResponse<ApplicationResponse> decision(
-            @PathVariable UUID id, @Valid @RequestBody ApplicationDecisionRequest request,
-            HttpServletRequest httpRequest) {
-        ActorContext actor = (ActorContext) httpRequest.getAttribute("actorContext");
-        ApplicationResponse application = applicationService.getById(id);
-        requireDecisionRole(actor, application);
-        return ApiResponse.success("Application decision recorded",
-                applicationService.decide(id, request, actor));
+    @GetMapping
+    @Operation(summary = "List applications visible to the caller (role-scoped)")
+    public ApiResponse<PagedResponse<ApplicationSummaryResponse>> list(
+            @RequestParam(required = false) Set<ApplicationStatus> status,
+            @RequestParam(required = false) UUID schemeId,
+            @RequestParam(required = false) UUID beneficiaryId,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            HttpServletRequest http) {
+        return ApiResponse.success("Applications retrieved", PagedResponse.from(service.list(CurrentActor.require(http),
+                status, schemeId, beneficiaryId, search, pageable(page, size, "createdAt"))));
+    }
+
+    @GetMapping("/queue")
+    @Operation(summary = "Applications awaiting the caller's action")
+    public ApiResponse<PagedResponse<ApplicationSummaryResponse>> queue(@RequestParam(defaultValue = "0") int page,
+                                                                       @RequestParam(defaultValue = "20") int size,
+                                                                       HttpServletRequest http) {
+        Pageable p = PageRequest.of(Math.max(0, page), clamp(size), Sort.by("pendingSince").ascending());
+        return ApiResponse.success("Work queue retrieved", PagedResponse.from(service.queue(CurrentActor.require(http), p)));
+    }
+
+    @GetMapping("/beneficiary/{beneficiaryId}")
+    public ApiResponse<PagedResponse<ApplicationSummaryResponse>> byBeneficiary(@PathVariable UUID beneficiaryId,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size, HttpServletRequest http) {
+        return ApiResponse.success("Applications retrieved", PagedResponse.from(service.list(CurrentActor.require(http),
+                null, null, beneficiaryId, null, pageable(page, size, "createdAt"))));
+    }
+
+    @GetMapping("/scheme/{schemeId}")
+    public ApiResponse<PagedResponse<ApplicationSummaryResponse>> byScheme(@PathVariable UUID schemeId,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size, HttpServletRequest http) {
+        return ApiResponse.success("Applications retrieved", PagedResponse.from(service.list(CurrentActor.require(http),
+                null, schemeId, null, null, pageable(page, size, "createdAt"))));
+    }
+
+    @GetMapping("/{id}")
+    public ApiResponse<ApplicationResponse> get(@PathVariable UUID id, HttpServletRequest http) {
+        return ApiResponse.success("Application retrieved", service.get(id, CurrentActor.require(http)));
+    }
+
+    @GetMapping("/reference/{referenceNo}")
+    public ApiResponse<ApplicationResponse> byReference(@PathVariable String referenceNo, HttpServletRequest http) {
+        return ApiResponse.success("Application retrieved", service.getByReference(referenceNo, CurrentActor.require(http)));
+    }
+
+    @GetMapping("/{id}/history")
+    @Operation(summary = "Status history (beneficiaries see stages and public remarks only)")
+    public ApiResponse<List<ApplicationHistoryResponse>> history(@PathVariable UUID id, HttpServletRequest http) {
+        return ApiResponse.success("Application history retrieved", service.history(id, CurrentActor.require(http)));
+    }
+
+    @GetMapping("/{id}/eligibility")
+    @Operation(summary = "Per-criterion eligibility results (hidden from beneficiaries and pre-report field officers)")
+    public ApiResponse<List<EligibilityResult>> eligibility(@PathVariable UUID id, HttpServletRequest http) {
+        return ApiResponse.success("Eligibility results retrieved", service.eligibilityResults(id, CurrentActor.require(http)));
+    }
+
+    @PutMapping("/{id}")
+    @Operation(summary = "Edit a draft application")
+    public ApiResponse<ApplicationResponse> update(@PathVariable UUID id, @Valid @RequestBody UpdateApplicationRequest request,
+                                                   HttpServletRequest http) {
+        return ApiResponse.success("Application updated", service.updateDraft(id, request, CurrentActor.require(http)));
+    }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete a draft application")
+    public ResponseEntity<Void> delete(@PathVariable UUID id, HttpServletRequest http) {
+        service.deleteDraft(id, CurrentActor.require(http));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/assign")
+    @Operation(summary = "Assign or reassign the field officer (ADMIN)")
+    public ApiResponse<ApplicationResponse> assign(@PathVariable UUID id, @Valid @RequestBody AssignFieldOfficerRequest request,
+                                                   HttpServletRequest http) {
+        return ApiResponse.success("Field officer assigned", service.assign(id, request.fieldOfficerId(), CurrentActor.require(http)));
+    }
+
+    @PostMapping("/{id}/resume")
+    @Operation(summary = "Resume from BUDGET_HOLD after re-checking budget (ADMIN)")
+    public ApiResponse<ApplicationResponse> resume(@PathVariable UUID id, HttpServletRequest http) {
+        return ApiResponse.success("Application resumed", service.resume(id, CurrentActor.require(http)));
     }
 
     @PostMapping("/{id}/escalate")
     @Operation(summary = "Escalate a pending application")
-    public ApiResponse<ApplicationEscalationResponse> escalate(
-            @PathVariable UUID id,
-            @RequestParam(defaultValue = "Application escalated for review") String comment,
-            HttpServletRequest httpRequest) {
-        ActorContext actor = (ActorContext) httpRequest.getAttribute("actorContext");
-        ApplicationResponse application = applicationService.getById(id);
-        requireDecisionRole(actor, application);
-        if (comment == null || comment.isBlank()) {
-            throw new com.govgrants.subsidygrant.common.exception.BusinessRuleException(
-                    "COMMENT_REQUIRED", "A nonblank comment is required");
-        }
-        return ApiResponse.success("Application escalated successfully",
-                applicationService.escalateApplication(id, comment.trim(), actor));
+    public ApiResponse<ApplicationResponse> escalate(@PathVariable UUID id,
+                                                     @RequestBody(required = false) Map<String, String> body,
+                                                     @RequestParam(required = false) String comment,
+                                                     HttpServletRequest http) {
+        String text = body != null && body.get("comment") != null ? body.get("comment") : comment;
+        return ApiResponse.success("Application escalated", service.escalate(id, text, CurrentActor.require(http)));
     }
 
-    @GetMapping("/{id}/history")
-    @Operation(summary = "View application status history")
-    public ApiResponse<List<ApplicationStatusHistory>> history(@PathVariable UUID id) {
-        return ApiResponse.success("Application history retrieved successfully",
-                applicationService.history(id));
+    private static Pageable pageable(int page, int size, String sort) {
+        return PageRequest.of(Math.max(0, page), clamp(size), Sort.by(sort).descending());
     }
 
-    // -------------------------------------------------------------------------
-    // List all — REQ-APP-02
-    // -------------------------------------------------------------------------
-
-    @GetMapping
-    @Operation(summary = "List applications (paginated)")
-    public ApiResponse<PagedResponse<ApplicationSummaryResponse>> list(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        int safePage = Math.max(DEFAULT_PAGE, page);
-        int safeSize = Math.min(MAX_SIZE, Math.max(1, size));
-        PageRequest pageRequest = PageRequest.of(safePage, safeSize, Sort.by("createdAt").descending());
-        Page<ApplicationSummaryResponse> result = applicationService.listApplications(pageRequest);
-        return ApiResponse.success("Applications retrieved successfully", PagedResponse.from(result));
-    }
-
-    // -------------------------------------------------------------------------
-    // Get by ID — REQ-APP-03
-    // -------------------------------------------------------------------------
-
-    @GetMapping("/{id}")
-    @Operation(summary = "Get application by ID")
-    public ApiResponse<ApplicationResponse> getById(@PathVariable UUID id) {
-        return ApiResponse.success("Application retrieved successfully", applicationService.getById(id));
-    }
-
-    // -------------------------------------------------------------------------
-    // Get by reference number — REQ-APP-04
-    // -------------------------------------------------------------------------
-
-    @GetMapping("/reference/{referenceNo}")
-    @Operation(summary = "Get application by reference number")
-    public ApiResponse<ApplicationResponse> getByReferenceNo(@PathVariable String referenceNo) {
-        return ApiResponse.success("Application retrieved successfully",
-                applicationService.getByReferenceNo(referenceNo));
-    }
-
-    // -------------------------------------------------------------------------
-    // List by beneficiary — REQ-APP-05
-    // -------------------------------------------------------------------------
-
-    @GetMapping("/beneficiary/{beneficiaryId}")
-    @Operation(summary = "List applications by beneficiary (paginated)")
-    public ApiResponse<PagedResponse<ApplicationSummaryResponse>> listByBeneficiary(
-            @PathVariable UUID beneficiaryId,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        int safePage = Math.max(DEFAULT_PAGE, page);
-        int safeSize = Math.min(MAX_SIZE, Math.max(1, size));
-        PageRequest pageRequest = PageRequest.of(safePage, safeSize, Sort.by("createdAt").descending());
-        Page<ApplicationSummaryResponse> result = applicationService.listByBeneficiary(beneficiaryId, pageRequest);
-        return ApiResponse.success("Applications retrieved successfully", PagedResponse.from(result));
-    }
-
-    // -------------------------------------------------------------------------
-    // List by scheme — REQ-APP-06
-    // -------------------------------------------------------------------------
-
-    @GetMapping("/scheme/{schemeId}")
-    @Operation(summary = "List applications by scheme (paginated)")
-    public ApiResponse<PagedResponse<ApplicationSummaryResponse>> listByScheme(
-            @PathVariable UUID schemeId,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        int safePage = Math.max(DEFAULT_PAGE, page);
-        int safeSize = Math.min(MAX_SIZE, Math.max(1, size));
-        PageRequest pageRequest = PageRequest.of(safePage, safeSize, Sort.by("createdAt").descending());
-        Page<ApplicationSummaryResponse> result = applicationService.listByScheme(schemeId, pageRequest);
-        return ApiResponse.success("Applications retrieved successfully", PagedResponse.from(result));
-    }
-
-    // -------------------------------------------------------------------------
-    // Update — REQ-APP-07
-    // -------------------------------------------------------------------------
-
-    @PutMapping("/{id}")
-    @Operation(summary = "Update application")
-    public ApiResponse<ApplicationResponse> update(
-            @PathVariable UUID id,
-            @Valid @RequestBody UpdateApplicationRequest request) {
-        return ApiResponse.success("Application updated successfully",
-                applicationService.updateApplication(id, request));
-    }
-
-    // -------------------------------------------------------------------------
-    // Change status — REQ-APP-08
-    // -------------------------------------------------------------------------
-
-    @PatchMapping("/{id}/status")
-    @Operation(summary = "Change application status")
-    public ApiResponse<ApplicationResponse> updateStatus(
-            @PathVariable UUID id,
-            @Valid @RequestBody ApplicationStatusRequest request) {
-        return ApiResponse.success("Application status updated successfully",
-                applicationService.updateStatus(id, request.getStatus()));
-    }
-
-    // -------------------------------------------------------------------------
-    // Delete — REQ-APP-09
-    // -------------------------------------------------------------------------
-
-    private void requireDecisionRole(ActorContext actor, ApplicationResponse application) {
-        if (actor == null) throw new AccessDeniedException("Authentication required");
-        String requiredRole = switch (application.getVerificationLevel()) {
-            case "FIELD" -> "FIELD_OFFICER";
-            case "DISTRICT" -> "DISTRICT_OFFICER";
-            case "FINANCE" -> "FINANCE_APPROVER";
-            default -> null;
-        };
-        if (requiredRole == null || !actor.hasRole(requiredRole)) {
-            throw new AccessDeniedException("This application must be decided by the " + requiredRole + " role");
-        }
-    }
-
-    @DeleteMapping("/{id}")
-    @Operation(summary = "Delete application")
-    public ResponseEntity<Void> delete(@PathVariable UUID id) {
-        applicationService.deleteApplication(id);
-        return ResponseEntity.noContent().build();
+    private static int clamp(int size) {
+        return Math.min(100, Math.max(1, size));
     }
 }

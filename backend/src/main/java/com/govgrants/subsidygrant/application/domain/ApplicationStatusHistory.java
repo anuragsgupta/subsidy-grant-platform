@@ -29,6 +29,12 @@ public class ApplicationStatusHistory {
     @Column(name = "actor_id")
     private UUID actorId;
 
+    @Column(name = "actor_role", length = 30)
+    private String actorRole;
+
+    @Column(name = "public_remark")
+    private String publicRemark;
+
     @Column(name = "action", nullable = false, length = 30)
     private String action;
 
