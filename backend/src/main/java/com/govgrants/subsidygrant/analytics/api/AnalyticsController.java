@@ -1,21 +1,57 @@
 package com.govgrants.subsidygrant.analytics.api;
 
 import com.govgrants.subsidygrant.analytics.service.AnalyticsService;
+import com.govgrants.subsidygrant.common.api.CurrentActor;
 import com.govgrants.subsidygrant.common.response.ApiResponse;
-import org.springframework.web.bind.annotation.*;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/analytics")
+@Tag(name = "Analytics", description = "Fund utilization, pipeline, turnaround, compliance and demand vs budget")
 public class AnalyticsController {
-    private final AnalyticsService service;
-    public AnalyticsController(AnalyticsService service){this.service=service;}
 
-    @GetMapping("/utilization") public ApiResponse<Map<String,Object>> utilization(){return ApiResponse.success("Utilization",service.utilization());}
-    @GetMapping("/compliance") public ApiResponse<Map<String,Object>> compliance(){return ApiResponse.success("Compliance",service.compliance());}
-    @GetMapping("/turnaround") public ApiResponse<Map<String,Object>> turnaround(){return ApiResponse.success("Turnaround",service.turnaround());}
-    @GetMapping("/pipeline") public ApiResponse<List<Map<String,Object>>> pipeline(){return ApiResponse.success("Application pipeline",service.pipeline());}
-    @GetMapping("/demand-vs-budget") public ApiResponse<List<Map<String,Object>>> demandVsBudget(){return ApiResponse.success("Demand versus budget",service.demandVsBudget());}
+    private final AnalyticsService service;
+
+    public AnalyticsController(AnalyticsService service) {
+        this.service = service;
+    }
+
+    @GetMapping("/utilization")
+    public ApiResponse<List<Map<String, Object>>> utilization(@RequestParam(required = false) UUID schemeId,
+                                                              @RequestParam(required = false) Long regionId, HttpServletRequest http) {
+        return ApiResponse.success("Fund utilization", service.utilization(schemeId, regionId, CurrentActor.require(http)));
+    }
+
+    @GetMapping("/pipeline")
+    public ApiResponse<List<Map<String, Object>>> pipeline(@RequestParam(required = false) UUID schemeId,
+                                                           @RequestParam(required = false) Long regionId, HttpServletRequest http) {
+        return ApiResponse.success("Application pipeline", service.pipeline(schemeId, regionId, CurrentActor.require(http)));
+    }
+
+    @GetMapping("/turnaround")
+    public ApiResponse<List<Map<String, Object>>> turnaround(@RequestParam(required = false) UUID schemeId,
+                                                             @RequestParam(required = false) Long regionId, HttpServletRequest http) {
+        return ApiResponse.success("Turnaround", service.turnaround(schemeId, regionId, CurrentActor.require(http)));
+    }
+
+    @GetMapping("/compliance")
+    public ApiResponse<List<Map<String, Object>>> compliance(@RequestParam(required = false) UUID schemeId,
+                                                             @RequestParam(required = false) Long regionId, HttpServletRequest http) {
+        return ApiResponse.success("Compliance", service.compliance(schemeId, regionId, CurrentActor.require(http)));
+    }
+
+    @GetMapping("/demand-vs-budget")
+    public ApiResponse<List<Map<String, Object>>> demandVsBudget(@RequestParam(required = false) UUID schemeId,
+                                                                 @RequestParam(required = false) Long regionId, HttpServletRequest http) {
+        return ApiResponse.success("Demand versus budget", service.demandVsBudget(schemeId, regionId, CurrentActor.require(http)));
+    }
 }

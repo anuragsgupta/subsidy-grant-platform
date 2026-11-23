@@ -22,6 +22,7 @@ public class ComplianceFlag {
     @Column(name="opened_at",nullable=false) private Instant openedAt;
     @Column(name="resolved_at") private Instant resolvedAt;
     @Column(name="action_by") private UUID actionBy;
+    @Column(name="action_remark",columnDefinition="TEXT") private String actionRemark;
     @Column(name="created_at",nullable=false,updatable=false) private Instant createdAt;
     @Column(name="updated_at",nullable=false) private Instant updatedAt;
     @PrePersist void onCreate(){Instant n=Instant.now();if(openedAt==null)openedAt=n;if(createdAt==null)createdAt=n;updatedAt=n;}

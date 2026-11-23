@@ -1,114 +1,267 @@
 package com.govgrants.subsidygrant.compliance.service;
 
-import com.govgrants.subsidygrant.compliance.domain.*;
-import com.govgrants.subsidygrant.compliance.repository.*;
+import com.govgrants.subsidygrant.application.service.ApplicationAccessService;
+import com.govgrants.subsidygrant.application.service.ApplicationWorkflowService;
 import com.govgrants.subsidygrant.common.domain.ActorContext;
-import com.govgrants.subsidygrant.common.exception.AccessDeniedException;
-import com.govgrants.subsidygrant.common.exception.ResourceNotFoundException;
+import com.govgrants.subsidygrant.common.exception.*;
+import com.govgrants.subsidygrant.compliance.api.FlagResponse;
+import com.govgrants.subsidygrant.compliance.api.MilestoneResponse;
+import com.govgrants.subsidygrant.compliance.domain.ComplianceFlag;
+import com.govgrants.subsidygrant.compliance.domain.ComplianceMilestone;
+import com.govgrants.subsidygrant.compliance.repository.ComplianceFlagRepository;
+import com.govgrants.subsidygrant.compliance.repository.ComplianceMilestoneRepository;
+import com.govgrants.subsidygrant.disbursement.domain.DisbursementTranche;
+import com.govgrants.subsidygrant.disbursement.repository.DisbursementTrancheRepository;
+import com.govgrants.subsidygrant.entity.Application;
+import com.govgrants.subsidygrant.enums.ApplicationStatus;
 import com.govgrants.subsidygrant.notification.service.NotificationService;
+import com.govgrants.subsidygrant.repository.ApplicationRepository;
+import com.govgrants.subsidygrant.scheme.service.BudgetService;
 import com.govgrants.subsidygrant.storage.domain.StoredFile;
 import com.govgrants.subsidygrant.storage.service.StorageService;
+import com.govgrants.subsidygrant.user.service.SettingsCacheService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
+import static com.govgrants.subsidygrant.application.service.ApplicationAccessService.*;
+import static com.govgrants.subsidygrant.compliance.domain.ComplianceMilestone.Status.*;
+
+/** Milestone evidence, verification, overdue flagging, reminders and flag actions (REQ-CMP-*, BR-CMP-*). */
 @Service
 @RequiredArgsConstructor
 public class ComplianceService {
+
+    private static final List<ComplianceMilestone.Status> OPEN = List.of(PENDING, SUBMITTED, REJECTED);
+    private static final int REMINDER_DAYS = 7;
+
     private final ComplianceMilestoneRepository milestoneRepository;
     private final ComplianceFlagRepository flagRepository;
+    private final DisbursementTrancheRepository trancheRepository;
+    private final ApplicationRepository applicationRepository;
     private final StorageService storageService;
     private final NotificationService notifications;
+    private final ApplicationAccessService access;
+    private final ApplicationWorkflowService workflow;
+    private final BudgetService budgetService;
+    private final SettingsCacheService settings;
+
+    // ── Evidence and verification ───────────────────────────────────────────────────────────────
 
     @Transactional
-    public ComplianceMilestone submitEvidence(UUID milestoneId, MultipartFile file, ActorContext actor) {
-        ComplianceMilestone m=milestoneRepository.findById(milestoneId).orElseThrow(() -> new ResourceNotFoundException("Milestone not found"));
-        if(!actor.hasRole("BENEFICIARY"))throw new AccessDeniedException("Only beneficiaries may submit evidence");
-        StoredFile stored=storageService.store(file, StorageService.DOCUMENTS, "compliance-evidence", actor.userId());
-        m.setEvidenceFile(stored); m.setSubmittedAt(Instant.now()); m.setStatus(ComplianceMilestone.Status.SUBMITTED); m.setRejectionReason(null);
-        milestoneRepository.save(m);
-        notifications.notifyRole("DISTRICT_OFFICER", m.getApplication().getRegionId(), "COMPLIANCE_EVIDENCE",
-                "Evidence submitted", "Evidence submitted for "+m.getApplication().getReferenceNo(), "/district/compliance");
-        return m;
+    public MilestoneResponse submitEvidence(UUID milestoneId, MultipartFile file, ActorContext actor) {
+        access.requireRole(actor, BENEFICIARY);
+        ComplianceMilestone m = milestone(milestoneId);
+        if (!access.isOwner(m.getApplication(), actor)) throw new ResourceNotFoundException("Milestone not found: " + milestoneId);
+        if (m.getStatus() != PENDING && m.getStatus() != REJECTED) {
+            throw new ConflictException("MILESTONE_NOT_OPEN", "Evidence can only be submitted while the milestone is PENDING or REJECTED");
+        }
+        StoredFile stored = storageService.store(file, StorageService.DOCUMENTS, "compliance-evidence", actor.userId());
+        m.setEvidenceFile(stored);
+        m.setSubmittedAt(Instant.now());
+        m.setStatus(SUBMITTED);
+        m.setRejectionReason(null);
+        notifications.notifyRole(DISTRICT_OFFICER, m.getApplication().getRegionId(), "COMPLIANCE_EVIDENCE",
+                "Evidence submitted", "Evidence for " + m.getName() + " on " + m.getApplication().getReferenceNo(),
+                "/district/compliance");
+        return MilestoneResponse.of(milestoneRepository.save(m));
     }
 
     @Transactional
-    public ComplianceMilestone review(UUID milestoneId, boolean verified, String reason, ActorContext actor) {
-        if(!actor.hasRole("DISTRICT_OFFICER"))throw new AccessDeniedException("Only district officers may review evidence");
-        ComplianceMilestone m=milestoneRepository.findById(milestoneId).orElseThrow(() -> new ResourceNotFoundException("Milestone not found"));
-        if(m.getApplication().getRegionId()==null || !actor.regionIds().contains(m.getApplication().getRegionId()))
-            throw new AccessDeniedException("Milestone belongs outside your region");
-        if(m.getStatus()!=ComplianceMilestone.Status.SUBMITTED)throw new IllegalStateException("Milestone evidence has not been submitted");
-        if(verified){m.setStatus(ComplianceMilestone.Status.VERIFIED);m.setVerifiedAt(Instant.now());m.setVerifiedBy(actor.userId());m.setRejectionReason(null);}
-        else{if(reason==null||reason.isBlank())throw new IllegalArgumentException("Rejection reason is required");m.setStatus(ComplianceMilestone.Status.REJECTED);m.setRejectionReason(reason.trim());}
-        milestoneRepository.save(m);
-        return m;
+    public MilestoneResponse review(UUID milestoneId, boolean verified, String reason, ActorContext actor) {
+        access.requireRole(actor, DISTRICT_OFFICER);
+        ComplianceMilestone m = milestone(milestoneId);
+        Application app = m.getApplication();
+        access.requireScope(app, actor);
+        if (m.getStatus() != SUBMITTED) throw new ConflictException("MILESTONE_NOT_SUBMITTED", "Evidence has not been submitted");
+        if (verified) {
+            m.setStatus(VERIFIED);
+            m.setVerifiedAt(Instant.now());
+            m.setVerifiedBy(actor.userId());
+            m.setRejectionReason(null);
+            notifications.notifyRole(FINANCE_APPROVER, null, "TRANCHE_RELEASABLE", "Tranche ready for release",
+                    app.getReferenceNo() + ": " + m.getName() + " verified", "/finance/disbursements");
+        } else {
+            if (reason == null || reason.isBlank()) throw new BadRequestException("REASON_REQUIRED", "A rejection reason is required");
+            m.setStatus(REJECTED);
+            m.setRejectionReason(reason.trim());
+        }
+        var user = app.getBeneficiary().getUser();
+        notifications.notifyUser(user == null ? null : user.getId(), "COMPLIANCE_REVIEW",
+                verified ? "Milestone verified" : "Evidence rejected",
+                m.getName() + (verified ? " was verified" : " was rejected: " + reason.trim()), "/portal/compliance");
+        return MilestoneResponse.of(milestoneRepository.save(m));
     }
 
-    @Scheduled(cron="${compliance.overdue-cron:0 0 1 * * *}")
-    public void scheduledOverdueCheck(){ runOverdueCheck(Instant.now()); }
+    // ── Daily job: overdue flags + reminders ────────────────────────────────────────────────────
 
-    /** Public and idempotent: rerunning the same UTC day does not create duplicate overdue flags. */
+    // shortcut: no ShedLock, so run a single backend instance; add @SchedulerLock before scaling out.
+    @Scheduled(cron = "${compliance.overdue-cron:0 0 1 * * *}", zone = "Asia/Kolkata")
+    public void scheduledOverdueCheck() {
+        Instant now = Instant.now();
+        runOverdueCheck(now);
+        sendReminders(now);
+    }
+
+    /** BR-CMP-1: open milestones past due + graceDays become OVERDUE with one flag each (idempotent per day). */
     @Transactional
     public int runOverdueCheck(Instant now) {
-        Instant start=LocalDate.ofInstant(now, ZoneOffset.UTC).atStartOfDay().toInstant(ZoneOffset.UTC);
-        Instant end=start.plus(1,ChronoUnit.DAYS);
-        int opened=0;
-        for(ComplianceMilestone m:milestoneRepository.findByStatusInAndDueAtBefore(
-                List.of(ComplianceMilestone.Status.PENDING,ComplianceMilestone.Status.SUBMITTED,ComplianceMilestone.Status.REJECTED),now)){
-            m.setStatus(ComplianceMilestone.Status.OVERDUE); milestoneRepository.save(m);
-            if(!flagRepository.existsByMilestoneIdAndFlagTypeAndOpenedAtBetween(m.getId(),ComplianceFlag.Type.OVERDUE,start,end)){
-                ComplianceFlag flag=ComplianceFlag.builder().application(m.getApplication()).milestone(m)
-                        .flagType(ComplianceFlag.Type.OVERDUE).status(ComplianceFlag.Status.OPEN)
-                        .reason("Compliance milestone is overdue: "+m.getName())
-                        .originalDueAt(m.getDueAt()).openedAt(now).build();
-                flagRepository.save(flag); opened++;
-                notifications.notifyRoleOnce("COMPLIANCE-OVERDUE-"+m.getId()+"-"+start,
-                        "DISTRICT_OFFICER",m.getApplication().getRegionId(),"COMPLIANCE_OVERDUE",
-                        "Compliance milestone overdue","Milestone "+m.getName()+" is overdue","/district/compliance");
-                notifications.notifyUserOnce("COMPLIANCE-OVERDUE-BEN-"+m.getId()+"-"+start,
-                        m.getApplication().getBeneficiary().getUser()==null?null:m.getApplication().getBeneficiary().getUser().getId(),
-                        "COMPLIANCE_OVERDUE","Compliance milestone overdue","Milestone "+m.getName()+" is overdue","/portal/compliance");
-            }
+        Instant start = LocalDate.ofInstant(now, ZoneOffset.UTC).atStartOfDay().toInstant(ZoneOffset.UTC);
+        Instant cutoff = now.minus(settings.getInt("compliance.graceDays"), ChronoUnit.DAYS);
+        int opened = 0;
+        for (ComplianceMilestone m : milestoneRepository.findByStatusInAndDueAtBefore(OPEN, cutoff)) {
+            m.setStatus(OVERDUE);
+            milestoneRepository.save(m);
+            if (flagRepository.existsByMilestoneIdAndFlagTypeAndOpenedAtBetween(m.getId(), ComplianceFlag.Type.OVERDUE,
+                    start, start.plus(1, ChronoUnit.DAYS))) continue;
+            Application app = m.getApplication();
+            flagRepository.save(ComplianceFlag.builder().application(app).milestone(m).flagType(ComplianceFlag.Type.OVERDUE)
+                    .status(ComplianceFlag.Status.OPEN).reason("Compliance milestone is overdue: " + m.getName())
+                    .originalDueAt(m.getDueAt()).openedAt(now).build());
+            opened++;
+            notifications.notifyRoleOnce("OVERDUE-" + m.getId() + "-" + start, DISTRICT_OFFICER, app.getRegionId(),
+                    "COMPLIANCE_OVERDUE", "Compliance milestone overdue",
+                    app.getReferenceNo() + ": " + m.getName() + " is overdue", "/district/compliance");
+            var user = app.getBeneficiary().getUser();
+            notifications.notifyUserOnce("OVERDUE-BEN-" + m.getId() + "-" + start, user == null ? null : user.getId(),
+                    "COMPLIANCE_OVERDUE", "Milestone overdue", m.getName() + " is overdue. Please contact your district office.",
+                    "/portal/compliance");
         }
         return opened;
     }
 
-    @Transactional(readOnly=true)
-    public List<ComplianceMilestone> milestones(UUID applicationId){return milestoneRepository.findByApplicationIdOrderBySequenceAsc(applicationId);}
-
-    @Transactional(readOnly=true)
-    public List<ComplianceFlag> openFlags(){return flagRepository.findByStatus(ComplianceFlag.Status.OPEN);}
-
+    /** Beneficiary reminder for milestones due within 7 days; one per milestone (dedupe key). */
     @Transactional
-    public ComplianceFlag extend(UUID flagId, Instant newDueAt, ActorContext actor){
-        requireAdmin(actor); ComplianceFlag f=flag(flagId); if(newDueAt==null||!newDueAt.isAfter(Instant.now()))throw new IllegalArgumentException("New deadline must be in the future");
-        f.setFlagType(ComplianceFlag.Type.EXTENDED);f.setExtendedDueAt(newDueAt);f.setStatus(ComplianceFlag.Status.RESOLVED);f.setResolvedAt(Instant.now());f.setActionBy(actor.userId());
-        if(f.getMilestone()!=null){f.getMilestone().setDueAt(newDueAt);f.getMilestone().setStatus(ComplianceMilestone.Status.PENDING);milestoneRepository.save(f.getMilestone());}
-        return flagRepository.save(f);
+    public int sendReminders(Instant now) {
+        int sent = 0;
+        for (ComplianceMilestone m : milestoneRepository.findByStatusInAndDueAtBetween(List.of(PENDING, REJECTED),
+                now, now.plus(REMINDER_DAYS, ChronoUnit.DAYS))) {
+            var user = m.getApplication().getBeneficiary().getUser();
+            if (user == null) continue;
+            notifications.notifyUserOnce("DUE7-" + m.getId() + "-" + m.getDueAt().toEpochMilli(), user.getId(),
+                    "COMPLIANCE_REMINDER", "Milestone due soon", m.getName() + " is due within " + REMINDER_DAYS + " days",
+                    "/portal/compliance");
+            sent++;
+        }
+        return sent;
     }
 
-    @Transactional
-    public ComplianceFlag suspend(UUID flagId, String reason, ActorContext actor){return action(flagId,reason,actor,ComplianceFlag.Type.SUSPENDED,ComplianceFlag.Status.SUSPENDED);}
+    // ── Flag actions (district officer in scope, remark mandatory — BR-CMP-3) ───────────────────
 
     @Transactional
-    public ComplianceFlag terminate(UUID flagId, String reason, ActorContext actor){return action(flagId,reason,actor,ComplianceFlag.Type.TERMINATED,ComplianceFlag.Status.TERMINATED);}
-
-    private ComplianceFlag action(UUID flagId,String reason,ActorContext actor,ComplianceFlag.Type type,ComplianceFlag.Status status){
-        requireAdmin(actor); ComplianceFlag f=flag(flagId); f.setFlagType(type);f.setStatus(status);f.setReason(reason==null||reason.isBlank()?f.getReason():reason.trim());f.setActionBy(actor.userId());f.setResolvedAt(Instant.now());
-        if(type==ComplianceFlag.Type.TERMINATED && f.getApplication()!=null){f.getApplication().setStatus(com.govgrants.subsidygrant.enums.ApplicationStatus.TERMINATED);}
-        return flagRepository.save(f);
+    public FlagResponse extend(UUID flagId, Instant newDueAt, String remark, ActorContext actor) {
+        ComplianceFlag f = actionable(flagId, remark, actor, true);
+        if (newDueAt == null || !newDueAt.isAfter(Instant.now())) {
+            throw new BadRequestException("INVALID_DUE_DATE", "The new deadline must be in the future");
+        }
+        ComplianceMilestone m = f.getMilestone();
+        if (m != null) {
+            m.setDueAt(newDueAt);
+            m.setStatus(m.getEvidenceFile() == null ? PENDING : SUBMITTED);
+            milestoneRepository.save(m);
+        }
+        f.setExtendedDueAt(newDueAt);
+        return close(f, ComplianceFlag.Type.EXTENDED, ComplianceFlag.Status.RESOLVED, remark, actor);
     }
 
-    private ComplianceFlag flag(UUID id){return flagRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Compliance flag not found"));}
-    private void requireAdmin(ActorContext actor){if(!actor.hasRole("ADMIN"))throw new AccessDeniedException("Only admins may act on compliance flags");}
+    /** Suspension is the flag itself: while a SUSPENDED flag exists no tranche of the application can be released. */
+    @Transactional
+    public FlagResponse suspend(UUID flagId, String remark, ActorContext actor) {
+        ComplianceFlag f = actionable(flagId, remark, actor, false);
+        return close(f, ComplianceFlag.Type.SUSPENDED, ComplianceFlag.Status.SUSPENDED, remark, actor);
+    }
+
+    /** T20: application TERMINATED through the workflow, unpaid tranches cancelled, committed budget released (BR-BUD-7). */
+    @Transactional
+    public FlagResponse terminate(UUID flagId, String remark, ActorContext actor) {
+        ComplianceFlag f = actionable(flagId, remark, actor, false);
+        Application app = f.getApplication();
+        workflow.transition(app, ApplicationStatus.TERMINATED, actor, "TERMINATE", remark.trim(),
+                "Your grant has been terminated due to non-compliance");
+        BigDecimal released = BigDecimal.ZERO;
+        for (DisbursementTranche t : trancheRepository.findByApplicationIdOrderBySequenceAsc(app.getId())) {
+            if (t.getStatus() == DisbursementTranche.Status.PENDING) {
+                t.setStatus(DisbursementTranche.Status.CANCELLED);
+                released = released.add(t.getAmount());
+                trancheRepository.save(t);
+            }
+        }
+        budgetService.release(app.getScheme().getId(), app.getRegionId(), released);
+        return close(f, ComplianceFlag.Type.TERMINATED, ComplianceFlag.Status.TERMINATED, remark, actor);
+    }
+
+    /** The flag must be OPEN, except that a SUSPENDED one may still be extended (allowSuspended). */
+    private ComplianceFlag actionable(UUID id, String remark, ActorContext actor, boolean allowSuspended) {
+        access.requireRole(actor, DISTRICT_OFFICER);
+        ComplianceFlag f = flagRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Compliance flag not found: " + id));
+        access.requireScope(f.getApplication(), actor);
+        boolean ok = f.getStatus() == ComplianceFlag.Status.OPEN
+                || (allowSuspended && f.getStatus() == ComplianceFlag.Status.SUSPENDED);
+        if (!ok) throw new ConflictException("FLAG_NOT_OPEN", "This flag has already been actioned");
+        if (remark == null || remark.isBlank()) throw new BadRequestException("REMARK_REQUIRED", "A remark is required");
+        return f;
+    }
+
+    private FlagResponse close(ComplianceFlag f, ComplianceFlag.Type type, ComplianceFlag.Status status, String remark, ActorContext actor) {
+        f.setFlagType(type);
+        f.setStatus(status);
+        f.setActionRemark(remark.trim());
+        f.setActionBy(actor.userId());
+        f.setResolvedAt(Instant.now());
+        var user = f.getApplication().getBeneficiary().getUser();
+        notifications.notifyUser(user == null ? null : user.getId(), "COMPLIANCE_ACTION", "Compliance action: " + type,
+                f.getApplication().getReferenceNo() + ": " + remark.trim(), "/portal/compliance");
+        return FlagResponse.of(flagRepository.save(f));
+    }
+
+    // ── Reads ───────────────────────────────────────────────────────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public List<MilestoneResponse> forApplication(UUID applicationId, ActorContext actor) {
+        Application app = applicationRepository.findById(applicationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Application not found: " + applicationId));
+        access.requireView(app, actor);
+        return milestoneRepository.findByApplicationIdOrderBySequenceAsc(applicationId).stream().map(MilestoneResponse::of).toList();
+    }
+
+    /** Beneficiary: own milestones. Officers/admin: milestones in their regions. */
+    @Transactional(readOnly = true)
+    public List<MilestoneResponse> list(Set<ComplianceMilestone.Status> statuses, ActorContext actor) {
+        Set<ComplianceMilestone.Status> st = statuses == null || statuses.isEmpty() ? EnumSet.allOf(ComplianceMilestone.Status.class) : statuses;
+        if (actor.hasRole(BENEFICIARY)) return milestoneRepository.findOwned(st, actor.userId()).stream().map(MilestoneResponse::of).toList();
+        access.requireRole(actor, DISTRICT_OFFICER, FINANCE_APPROVER, ADMIN);
+        List<Long> scope = access.listScope(actor);
+        return milestoneRepository.findScoped(st, scope == null, scope == null ? List.of(-1L) : scope).stream().map(MilestoneResponse::of).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<FlagResponse> flags(Set<ComplianceFlag.Status> statuses, ActorContext actor, Pageable pageable) {
+        access.requireRole(actor, DISTRICT_OFFICER, ADMIN);
+        List<Long> scope = access.listScope(actor);
+        return flagRepository.findScoped(statuses == null || statuses.isEmpty() ? EnumSet.of(ComplianceFlag.Status.OPEN, ComplianceFlag.Status.SUSPENDED) : statuses,
+                scope == null, scope == null ? List.of(-1L) : scope, pageable).map(FlagResponse::of);
+    }
+
+    /** Whether the actor may download a milestone evidence file. */
+    @Transactional(readOnly = true)
+    public boolean canViewEvidence(UUID fileId, ActorContext actor) {
+        return milestoneRepository.findByEvidenceFileId(fileId)
+                .map(m -> actor.hasRole(BENEFICIARY) ? access.isOwner(m.getApplication(), actor) : access.canView(m.getApplication(), actor))
+                .orElse(false);
+    }
+
+    private ComplianceMilestone milestone(UUID id) {
+        return milestoneRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Milestone not found: " + id));
+    }
 }
