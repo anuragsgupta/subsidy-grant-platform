@@ -66,6 +66,9 @@ public class Beneficiary {
     @Column(name = "land_holding_acres", precision = 10, scale = 3)
     private BigDecimal landHoldingAcres;
 
+    @Column(name = "house_area_sqft", precision = 10, scale = 2)
+    private BigDecimal houseAreaSqft;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "gender", length = 10)
     private Gender gender;

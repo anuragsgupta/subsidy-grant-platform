@@ -1,5 +1,6 @@
 package com.govgrants.subsidygrant.eligibility.service;
 
+import com.govgrants.subsidygrant.entity.Beneficiary;
 import com.govgrants.subsidygrant.eligibility.domain.*;
 import com.govgrants.subsidygrant.scheme.domain.SchemeCriterion;
 import org.springframework.stereotype.Component;
@@ -8,6 +9,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.Period;
+import java.time.ZoneId;
 import java.util.*;
 
 @Component
@@ -37,6 +39,14 @@ public class EligibilityEvaluator {
         return new EligibilityOutcome(score, autoRejected, results, failedMandatory);
     }
 
+    /** Age is null (criterion fails, BR-ELG-4) when date of birth is unknown. */
+    public BeneficiaryAttributes attributesOf(Beneficiary b) {
+        Integer age = b.getDateOfBirth() == null ? null
+                : Period.between(b.getDateOfBirth(), LocalDate.now(ZoneId.of("Asia/Kolkata"))).getYears();
+        return new BeneficiaryAttributes(age, b.getAnnualIncome(), b.getLandHoldingAcres(), b.getGender(),
+                b.getSocialCategory(), b.getIsDisabled(), b.getBeneficiaryType(), b.getRegionCode(), b.getHouseAreaSqft());
+    }
+
     private Object valueOf(BeneficiaryAttributes a, CriterionAttribute attribute) {
         return switch (attribute) {
             case AGE -> a.age();
@@ -47,6 +57,7 @@ public class EligibilityEvaluator {
             case IS_DISABLED -> a.isDisabled();
             case BENEFICIARY_TYPE -> a.beneficiaryType();
             case REGION -> a.regionCode();
+            case HOUSE_AREA -> a.houseAreaSqft();
         };
     }
 

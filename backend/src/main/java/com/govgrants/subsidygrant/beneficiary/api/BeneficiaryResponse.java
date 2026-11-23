@@ -25,6 +25,7 @@ public class BeneficiaryResponse {
     private LocalDate dateOfBirth;
     private BigDecimal annualIncome;
     private BigDecimal landHoldingAcres;
+    private BigDecimal houseAreaSqft;
     private Gender gender;
     private SocialCategory socialCategory;
 }

@@ -20,4 +20,5 @@ public record BeneficiaryAttributes(
         SocialCategory socialCategory,
         Boolean isDisabled,
         BeneficiaryType beneficiaryType,
-        String regionCode) {}
+        String regionCode,
+        BigDecimal houseAreaSqft) {}

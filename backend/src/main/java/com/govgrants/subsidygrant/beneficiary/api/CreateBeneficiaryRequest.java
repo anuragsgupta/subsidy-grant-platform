@@ -40,6 +40,8 @@ public class CreateBeneficiaryRequest {
     private BigDecimal annualIncome;
     @DecimalMin(value = "0.00")
     private BigDecimal landHoldingAcres;
+    @DecimalMin(value = "0.00")
+    private BigDecimal houseAreaSqft;
     private Gender gender;
     private SocialCategory socialCategory;
     private Boolean isDisabled;
