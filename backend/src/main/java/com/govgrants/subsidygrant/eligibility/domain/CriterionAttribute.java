@@ -8,5 +8,6 @@ public enum CriterionAttribute {
     SOCIAL_CATEGORY,
     IS_DISABLED,
     BENEFICIARY_TYPE,
-    REGION
+    REGION,
+    HOUSE_AREA
 }

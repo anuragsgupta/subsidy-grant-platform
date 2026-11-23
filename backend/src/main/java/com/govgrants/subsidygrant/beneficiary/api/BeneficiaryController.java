@@ -10,6 +10,8 @@ import com.govgrants.subsidygrant.common.domain.ActorContext;
 import com.govgrants.subsidygrant.common.exception.ResourceNotFoundException;
 import com.govgrants.subsidygrant.common.response.ApiResponse;
 import com.govgrants.subsidygrant.common.response.PagedResponse;
+import com.govgrants.subsidygrant.eligibility.domain.SchemeEligibility;
+import com.govgrants.subsidygrant.eligibility.service.EligibilityPreviewService;
 import com.govgrants.subsidygrant.enums.BeneficiaryType;
 import com.govgrants.subsidygrant.user.domain.Region;
 import com.govgrants.subsidygrant.user.repository.RegionRepository;
@@ -42,15 +44,17 @@ public class BeneficiaryController {
     private final BeneficiaryDocumentService documents;
     private final ApplicationAccessService access;
     private final RegionRepository regions;
+    private final EligibilityPreviewService eligibilityPreview;
 
     public BeneficiaryController(BeneficiaryService service, BeneficiaryAccessService beneficiaryAccess,
                                  BeneficiaryDocumentService documents, ApplicationAccessService access,
-                                 RegionRepository regions) {
+                                 RegionRepository regions, EligibilityPreviewService eligibilityPreview) {
         this.service = service;
         this.beneficiaryAccess = beneficiaryAccess;
         this.documents = documents;
         this.access = access;
         this.regions = regions;
+        this.eligibilityPreview = eligibilityPreview;
     }
 
     @PostMapping
@@ -69,6 +73,13 @@ public class BeneficiaryController {
         ActorContext actor = CurrentActor.requireRole(http, BENEFICIARY);
         return ApiResponse.success("Beneficiary retrieved", service.getByUserId(actor.userId())
                 .orElseThrow(() -> new ResourceNotFoundException("No beneficiary profile yet")));
+    }
+
+    @GetMapping("/me/eligibility")
+    @Operation(summary = "Live eligibility score of the logged-in beneficiary for every open scheme")
+    public ApiResponse<List<SchemeEligibility>> myEligibility(HttpServletRequest http) {
+        ActorContext actor = CurrentActor.requireRole(http, BENEFICIARY);
+        return ApiResponse.success("Eligibility retrieved", eligibilityPreview.forUser(actor.userId()));
     }
 
     @GetMapping

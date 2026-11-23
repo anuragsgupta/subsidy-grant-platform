@@ -58,6 +58,7 @@ public class BeneficiaryService {
         beneficiary.setDateOfBirth(request.getDateOfBirth());
         beneficiary.setAnnualIncome(request.getAnnualIncome());
         beneficiary.setLandHoldingAcres(request.getLandHoldingAcres());
+        beneficiary.setHouseAreaSqft(request.getHouseAreaSqft());
         beneficiary.setGender(request.getGender());
         beneficiary.setSocialCategory(request.getSocialCategory());
         beneficiary.setIsDisabled(request.getIsDisabled());
@@ -123,6 +124,7 @@ public class BeneficiaryService {
         beneficiary.setDateOfBirth(request.getDateOfBirth());
         beneficiary.setAnnualIncome(request.getAnnualIncome());
         beneficiary.setLandHoldingAcres(request.getLandHoldingAcres());
+        beneficiary.setHouseAreaSqft(request.getHouseAreaSqft());
         beneficiary.setGender(request.getGender());
         beneficiary.setSocialCategory(request.getSocialCategory());
         beneficiary.setIsDisabled(request.getIsDisabled());

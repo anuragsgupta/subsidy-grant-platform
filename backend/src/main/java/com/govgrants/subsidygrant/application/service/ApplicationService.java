@@ -157,11 +157,8 @@ public class ApplicationService {
 
     private EligibilityOutcome score(Application app) {
         Beneficiary b = app.getBeneficiary();
-        int age = b.getDateOfBirth() == null ? 0 : Period.between(b.getDateOfBirth(), LocalDate.now(IST)).getYears();
-        BeneficiaryAttributes attributes = new BeneficiaryAttributes(age, b.getAnnualIncome(), b.getLandHoldingAcres(),
-                b.getGender(), b.getSocialCategory(), b.getIsDisabled(), b.getBeneficiaryType(), b.getRegionCode());
         List<SchemeCriterion> criteria = criterionRepository.findBySchemeIdOrderByCreatedAtAsc(app.getScheme().getId());
-        EligibilityOutcome outcome = eligibilityEvaluator.evaluate(attributes, criteria);
+        EligibilityOutcome outcome = eligibilityEvaluator.evaluate(eligibilityEvaluator.attributesOf(b), criteria);
         app.setEligibilityScore(outcome.score());
         outcome.criterionResults().forEach(r -> eligibilityResultRepository.save(EligibilityResult.builder()
                 .applicationId(app.getId()).criterionId(r.criterionId()).passed(r.passed())

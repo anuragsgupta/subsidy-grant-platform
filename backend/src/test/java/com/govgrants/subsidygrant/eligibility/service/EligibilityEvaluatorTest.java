@@ -22,7 +22,7 @@ class EligibilityEvaluatorTest {
 
         EligibilityOutcome outcome = evaluator.evaluate(
                 new BeneficiaryAttributes(30, new BigDecimal("100000"), BigDecimal.ONE,
-                        Gender.FEMALE, SocialCategory.EWS, false, BeneficiaryType.INDIVIDUAL, "MP-VID"),
+                        Gender.FEMALE, SocialCategory.EWS, false, BeneficiaryType.INDIVIDUAL, "MP-VID", null),
                 List.of(income, category));
 
         assertThat(outcome.score()).isEqualTo(100);
@@ -39,11 +39,24 @@ class EligibilityEvaluatorTest {
 
         EligibilityOutcome outcome = evaluator.evaluate(
                 new BeneficiaryAttributes(30, null, null, null, null, null,
-                        BeneficiaryType.INDIVIDUAL, null), List.of(age, income));
+                        BeneficiaryType.INDIVIDUAL, null, null), List.of(age, income));
 
         assertThat(outcome.score()).isEqualTo(50);
         assertThat(outcome.autoRejected()).isFalse();
         assertThat(outcome.criterionResults().get(1).passed()).isFalse();
+    }
+
+    @Test
+    void scoresHouseAreaAndMissingHouseAreaFails() {
+        SchemeCriterion house = criterion(CriterionAttribute.HOUSE_AREA, CriterionOperator.LTE,
+                "1200", 100, true, "House");
+        BeneficiaryAttributes small = new BeneficiaryAttributes(30, null, null, null, null, null,
+                BeneficiaryType.INDIVIDUAL, null, new BigDecimal("900"));
+        BeneficiaryAttributes unknown = new BeneficiaryAttributes(30, null, null, null, null, null,
+                BeneficiaryType.INDIVIDUAL, null, null);
+
+        assertThat(evaluator.evaluate(small, List.of(house)).score()).isEqualTo(100);
+        assertThat(evaluator.evaluate(unknown, List.of(house)).autoRejected()).isTrue();
     }
 
     private SchemeCriterion criterion(CriterionAttribute attribute, CriterionOperator operator,
