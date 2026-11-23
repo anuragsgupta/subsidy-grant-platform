@@ -1,62 +1,135 @@
 package com.govgrants.subsidygrant.analytics.service;
 
-import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.govgrants.subsidygrant.application.service.ApplicationAccessService;
+import com.govgrants.subsidygrant.common.domain.ActorContext;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
+import static com.govgrants.subsidygrant.application.service.ApplicationAccessService.*;
+
+/**
+ * Read-only analytics (REQ-ANL-01..05). All aggregation runs in SQL; every query is limited to the
+ * caller's regions and takes optional scheme / region filters.
+ * shortcut: no from/to date filter and no per-status time-in-stage; add both when the dashboards need them.
+ */
 @Service
-@RequiredArgsConstructor
 public class AnalyticsService {
-    private final JdbcTemplate jdbc;
 
-    public Map<String, Object> utilization() {
-        return jdbc.queryForMap("""
-            SELECT COALESCE(SUM(CASE WHEN status='PAID' THEN amount ELSE 0 END),0) AS paid_amount,
-                   COALESCE(SUM(CASE WHEN status='RELEASED' THEN amount ELSE 0 END),0) AS released_unpaid_amount,
-                   COALESCE(SUM(amount),0) AS scheduled_amount
-            FROM public.disbursement_tranche
-            """);
+    private static final String PENDING = "'SUBMITTED','FIELD_PENDING','DISTRICT_REVIEW','SECOND_REVIEW','FINANCE_REVIEW','BUDGET_HOLD'";
+
+    private final NamedParameterJdbcTemplate jdbc;
+    private final ApplicationAccessService access;
+
+    public AnalyticsService(NamedParameterJdbcTemplate jdbc, ApplicationAccessService access) {
+        this.jdbc = jdbc;
+        this.access = access;
     }
 
-    public Map<String, Object> compliance() {
-        return jdbc.queryForMap("""
-            SELECT COUNT(*) FILTER (WHERE status='OVERDUE') AS overdue_milestones,
-                   COUNT(*) FILTER (WHERE status='SUBMITTED') AS evidence_pending_review,
-                   COUNT(*) FILTER (WHERE status='VERIFIED') AS verified_milestones,
-                   (SELECT COUNT(*) FROM public.compliance_flag WHERE status='OPEN') AS open_flags
-            FROM public.compliance_milestone
-            """);
+    /** REQ-ANL-01 (ADMIN, FA): allocated / committed / disbursed / remaining and percentages per scheme × region. */
+    public List<Map<String, Object>> utilization(UUID schemeId, Long regionId, ActorContext actor) {
+        access.requireRole(actor, ADMIN, FINANCE_APPROVER);
+        return query("""
+                SELECT s.id AS "schemeId", s.name AS "schemeName", r.id AS "regionId", r.name AS "regionName",
+                       b.allocated, b.committed, b.disbursed, b.allocated - b.committed - b.disbursed AS remaining,
+                       CASE WHEN b.allocated = 0 THEN 0 ELSE ROUND(b.disbursed * 100 / b.allocated, 2) END AS "utilizationPct",
+                       CASE WHEN b.allocated = 0 THEN 0 ELSE ROUND((b.committed + b.disbursed) * 100 / b.allocated, 2) END AS "commitmentPct"
+                FROM public.scheme_region_budget b
+                JOIN public.scheme s ON s.id = b.scheme_id
+                JOIN public.region r ON r.id = b.region_id
+                WHERE TRUE %s
+                ORDER BY s.name, r.name""", "b.scheme_id", "b.region_id", schemeId, regionId, actor);
     }
 
-    public Map<String, Object> turnaround() {
-        return jdbc.queryForMap("""
-            SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (decided_at-submitted_at))/86400.0)::NUMERIC,2),0) AS average_days,
-                   COUNT(*) FILTER (WHERE decided_at IS NOT NULL) AS completed_applications
-            FROM public.application WHERE submitted_at IS NOT NULL
-            """);
+    /** REQ-ANL-02 (ADMIN): application counts per scheme × status × social category. */
+    public List<Map<String, Object>> pipeline(UUID schemeId, Long regionId, ActorContext actor) {
+        access.requireRole(actor, ADMIN);
+        return query("""
+                SELECT s.name AS "schemeName", a.status, COALESCE(b.social_category, 'UNKNOWN') AS "socialCategory",
+                       COUNT(*) AS count
+                FROM public.application a
+                JOIN public.scheme s ON s.id = a.scheme_id
+                JOIN public.beneficiary b ON b.id = a.beneficiary_id
+                WHERE a.status <> 'DRAFT' %s
+                GROUP BY s.name, a.status, b.social_category
+                ORDER BY s.name, a.status, 3""", "a.scheme_id", "a.region_id", schemeId, regionId, actor);
     }
 
-    public List<Map<String,Object>> pipeline() {
-        return jdbc.queryForList("""
-            SELECT status, COUNT(*) AS application_count, COALESCE(SUM(requested_amount),0) AS requested_amount
-            FROM public.application GROUP BY status ORDER BY status
-            """);
+    /** REQ-ANL-03 (ADMIN): decision turnaround and aging per region. */
+    public List<Map<String, Object>> turnaround(UUID schemeId, Long regionId, ActorContext actor) {
+        access.requireRole(actor, ADMIN);
+        return query("""
+                SELECT r.id AS "regionId", r.name AS "regionName",
+                       COALESCE(ROUND((AVG(EXTRACT(EPOCH FROM (a.decided_at - a.submitted_at)) / 86400.0)
+                           FILTER (WHERE a.decided_at IS NOT NULL))::numeric, 2), 0) AS "avgDecisionDays",
+                       COUNT(*) FILTER (WHERE a.status IN (%1$s)) AS "activeApplications",
+                       COUNT(*) FILTER (WHERE a.status IN (%1$s) AND a.submitted_at < NOW() - make_interval(days =>
+                           (SELECT value::int FROM public.system_setting WHERE key = 'analytics.agingThresholdDays'))) AS "agingApplications"
+                FROM public.application a
+                JOIN public.region r ON r.id = a.region_id
+                WHERE a.submitted_at IS NOT NULL %%s
+                GROUP BY r.id, r.name
+                ORDER BY r.name""".formatted(PENDING), "a.scheme_id", "a.region_id", schemeId, regionId, actor);
     }
 
-    public List<Map<String,Object>> demandVsBudget() {
-        return jdbc.queryForList("""
-            SELECT r.id AS region_id, r.name AS region_name,
-                   COALESCE(d.demand_amount,0) AS demand_amount,
-                   COALESCE(b.allocated_budget,0) AS allocated_budget,
-                   COALESCE(b.allocated_budget,0)-COALESCE(d.demand_amount,0) AS remaining_budget
-            FROM public.region r
-            LEFT JOIN (SELECT region_id,SUM(requested_amount) demand_amount FROM public.application GROUP BY region_id) d ON d.region_id=r.id
-            LEFT JOIN (SELECT region_id,SUM(allocated) allocated_budget FROM public.scheme_region_budget GROUP BY region_id) b ON b.region_id=r.id
-            WHERE r.type='DISTRICT'
-            ORDER BY r.name
-            """);
+    /** REQ-ANL-04 (ADMIN, DO): overdue milestones and flags per region × scheme. */
+    public List<Map<String, Object>> compliance(UUID schemeId, Long regionId, ActorContext actor) {
+        access.requireRole(actor, ADMIN, DISTRICT_OFFICER);
+        return query("""
+                SELECT r.id AS "regionId", r.name AS "regionName", s.name AS "schemeName",
+                       COUNT(DISTINCT m.id) FILTER (WHERE m.status = 'OVERDUE') AS "overdueMilestones",
+                       COUNT(DISTINCT f.id) FILTER (WHERE f.status = 'OPEN') AS "openFlags",
+                       COUNT(DISTINCT f.id) FILTER (WHERE f.status = 'SUSPENDED') AS "suspendedFlags"
+                FROM public.application a
+                JOIN public.region r ON r.id = a.region_id
+                JOIN public.scheme s ON s.id = a.scheme_id
+                LEFT JOIN public.compliance_milestone m ON m.application_id = a.id
+                LEFT JOIN public.compliance_flag f ON f.application_id = a.id
+                WHERE a.status IN ('APPROVED','CLOSED','TERMINATED') %s
+                GROUP BY r.id, r.name, s.name
+                ORDER BY r.name, s.name""", "a.scheme_id", "a.region_id", schemeId, regionId, actor);
+    }
+
+    /** REQ-ANL-05 (ADMIN): pending demand against remaining budget per scheme × region. */
+    public List<Map<String, Object>> demandVsBudget(UUID schemeId, Long regionId, ActorContext actor) {
+        access.requireRole(actor, ADMIN);
+        return query("""
+                SELECT s.id AS "schemeId", s.name AS "schemeName", r.id AS "regionId", r.name AS "regionName",
+                       COUNT(a.id) AS "pendingCount", COALESCE(SUM(a.requested_amount), 0) AS "pendingAmount",
+                       b.allocated - b.committed - b.disbursed AS remaining,
+                       b.allocated - b.committed - b.disbursed - COALESCE(SUM(a.requested_amount), 0) AS gap
+                FROM public.scheme_region_budget b
+                JOIN public.scheme s ON s.id = b.scheme_id
+                JOIN public.region r ON r.id = b.region_id
+                LEFT JOIN public.application a ON a.scheme_id = b.scheme_id AND a.region_id = b.region_id
+                     AND a.status IN (%s)
+                WHERE TRUE %%s
+                GROUP BY s.id, s.name, r.id, r.name, b.allocated, b.committed, b.disbursed
+                ORDER BY s.name, r.name""".formatted(PENDING), "b.scheme_id", "b.region_id", schemeId, regionId, actor);
+    }
+
+    /** Appends scheme/region filters and the caller's region scope (descendants included) to {@code sql}'s %s slot. */
+    private List<Map<String, Object>> query(String sql, String schemeCol, String regionCol, UUID schemeId, Long regionId,
+                                            ActorContext actor) {
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        StringBuilder where = new StringBuilder();
+        if (schemeId != null) {
+            where.append(" AND ").append(schemeCol).append(" = :schemeId");
+            params.addValue("schemeId", schemeId);
+        }
+        if (regionId != null) {
+            where.append(" AND ").append(regionCol).append(" = :regionId");
+            params.addValue("regionId", regionId);
+        }
+        List<Long> scope = access.listScope(actor);
+        if (scope != null) {
+            where.append(" AND ").append(regionCol).append(" IN (:scope)");
+            params.addValue("scope", scope);
+        }
+        return jdbc.queryForList(sql.formatted(where), params);
     }
 }

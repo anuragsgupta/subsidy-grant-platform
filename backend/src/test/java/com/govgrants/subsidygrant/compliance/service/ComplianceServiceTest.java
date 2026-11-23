@@ -1,11 +1,19 @@
 package com.govgrants.subsidygrant.compliance.service;
 
-import com.govgrants.subsidygrant.compliance.domain.*;
-import com.govgrants.subsidygrant.compliance.repository.*;
+import com.govgrants.subsidygrant.application.service.ApplicationAccessService;
+import com.govgrants.subsidygrant.application.service.ApplicationWorkflowService;
+import com.govgrants.subsidygrant.compliance.domain.ComplianceFlag;
+import com.govgrants.subsidygrant.compliance.domain.ComplianceMilestone;
+import com.govgrants.subsidygrant.compliance.repository.ComplianceFlagRepository;
+import com.govgrants.subsidygrant.compliance.repository.ComplianceMilestoneRepository;
+import com.govgrants.subsidygrant.disbursement.repository.DisbursementTrancheRepository;
 import com.govgrants.subsidygrant.entity.Application;
 import com.govgrants.subsidygrant.entity.Beneficiary;
 import com.govgrants.subsidygrant.notification.service.NotificationService;
+import com.govgrants.subsidygrant.repository.ApplicationRepository;
+import com.govgrants.subsidygrant.scheme.service.BudgetService;
 import com.govgrants.subsidygrant.storage.service.StorageService;
+import com.govgrants.subsidygrant.user.service.SettingsCacheService;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -15,29 +23,48 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 
 class ComplianceServiceTest {
+
+    private final ComplianceMilestoneRepository milestones = Mockito.mock(ComplianceMilestoneRepository.class);
+    private final ComplianceFlagRepository flags = Mockito.mock(ComplianceFlagRepository.class);
+    private final SettingsCacheService settings = Mockito.mock(SettingsCacheService.class);
+    private final ComplianceService service = new ComplianceService(milestones, flags,
+            Mockito.mock(DisbursementTrancheRepository.class), Mockito.mock(ApplicationRepository.class),
+            Mockito.mock(StorageService.class), Mockito.mock(NotificationService.class),
+            Mockito.mock(ApplicationAccessService.class), Mockito.mock(ApplicationWorkflowService.class),
+            Mockito.mock(BudgetService.class), settings);
+
+    private ComplianceMilestone milestone(Instant due) {
+        Application app = Application.builder().id(UUID.randomUUID()).referenceNo("APP-TEST")
+                .beneficiary(Beneficiary.builder().id(UUID.randomUUID()).build()).regionId(10L).build();
+        return ComplianceMilestone.builder().id(UUID.randomUUID()).application(app).name("Evidence").dueAt(due)
+                .status(ComplianceMilestone.Status.PENDING).build();
+    }
+
     @Test
     void overdueJobDoesNotCreateDuplicateFlagWhenRunTwiceSameDay() {
-        ComplianceMilestoneRepository milestoneRepo=Mockito.mock(ComplianceMilestoneRepository.class);
-        ComplianceFlagRepository flagRepo=Mockito.mock(ComplianceFlagRepository.class);
-        StorageService storage=Mockito.mock(StorageService.class);
-        NotificationService notifications=Mockito.mock(NotificationService.class);
-        Beneficiary beneficiary=Beneficiary.builder().id(UUID.randomUUID()).build();
-        Application application=Application.builder().id(UUID.randomUUID()).referenceNo("APP-TEST").beneficiary(beneficiary).regionId(10L).build();
-        ComplianceMilestone milestone=ComplianceMilestone.builder().id(UUID.randomUUID()).application(application)
-                .name("Evidence").dueAt(Instant.now().minus(2,ChronoUnit.DAYS)).status(ComplianceMilestone.Status.PENDING).build();
-        Mockito.when(milestoneRepo.findByStatusInAndDueAtBefore(anyList(),any(Instant.class))).thenReturn(List.of(milestone));
-        Mockito.when(flagRepo.existsByMilestoneIdAndFlagTypeAndOpenedAtBetween(any(),any(),any(),any())).thenReturn(false);
-        ComplianceService service=new ComplianceService(milestoneRepo,flagRepo,storage,notifications);
+        Mockito.when(settings.getInt("compliance.graceDays")).thenReturn(7);
+        Mockito.when(milestones.findByStatusInAndDueAtBefore(anyCollection(), any(Instant.class)))
+                .thenReturn(List.of(milestone(Instant.now().minus(30, ChronoUnit.DAYS))));
+        Mockito.when(flags.existsByMilestoneIdAndFlagTypeAndOpenedAtBetween(any(), any(), any(), any())).thenReturn(false);
 
-        int first=service.runOverdueCheck(Instant.parse("2026-11-23T02:00:00Z"));
-        Mockito.when(flagRepo.existsByMilestoneIdAndFlagTypeAndOpenedAtBetween(any(),any(),any(),any())).thenReturn(true);
-        int second=service.runOverdueCheck(Instant.parse("2026-11-23T05:00:00Z"));
+        int first = service.runOverdueCheck(Instant.parse("2026-11-23T02:00:00Z"));
+        Mockito.when(flags.existsByMilestoneIdAndFlagTypeAndOpenedAtBetween(any(), any(), any(), any())).thenReturn(true);
+        int second = service.runOverdueCheck(Instant.parse("2026-11-23T05:00:00Z"));
 
         assertThat(first).isEqualTo(1);
-        assertThat(second).isEqualTo(0);
-        Mockito.verify(flagRepo,Mockito.times(1)).save(any(ComplianceFlag.class));
+        assertThat(second).isZero();
+        Mockito.verify(flags, Mockito.times(1)).save(any(ComplianceFlag.class));
+    }
+
+    @Test
+    void graceDaysDelayTheOverdueCutoff() {
+        Mockito.when(settings.getInt("compliance.graceDays")).thenReturn(7);
+        Instant now = Instant.parse("2026-11-23T02:00:00Z");
+        service.runOverdueCheck(now);
+        Mockito.verify(milestones).findByStatusInAndDueAtBefore(anyCollection(), Mockito.eq(now.minus(7, ChronoUnit.DAYS)));
     }
 }
