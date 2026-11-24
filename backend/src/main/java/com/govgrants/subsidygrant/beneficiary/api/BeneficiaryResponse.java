@@ -28,4 +28,5 @@ public class BeneficiaryResponse {
     private BigDecimal houseAreaSqft;
     private Gender gender;
     private SocialCategory socialCategory;
+    private Boolean isDisabled;
 }

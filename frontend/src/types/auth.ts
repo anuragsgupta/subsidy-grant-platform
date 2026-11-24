@@ -53,7 +53,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 // Default landing route for each role after login
 export const ROLE_DEFAULT_ROUTES: Record<UserRole, string> = {
   ADMIN: '/admin/dashboard',
-  BENEFICIARY: '/portal/dashboard',
+  BENEFICIARY: '/beneficiary/dashboard',
   FIELD_OFFICER: '/field/dashboard',
   DISTRICT_OFFICER: '/district/dashboard',
   FINANCE_APPROVER: '/finance/dashboard',
