@@ -1,6 +1,7 @@
 ﻿import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { lazy, Suspense } from 'react';
 import type { ComponentType } from 'react';
+import { BeneficiaryLayout } from '../features/beneficiary-portal/BeneficiaryLayout';
 import { AppShell } from '../components/layout/AppShell';
 import { ProtectedRoute } from '../routes/ProtectedRoute';
 import { useAuth } from '../contexts/AuthContext';
@@ -37,6 +38,31 @@ export const router = createBrowserRouter([
     element: lazyPage(() => import('../features/auth/pages/RegisterPage')),
   },
 
+  // Beneficiary portal: own layout + sidebar, BENEFICIARY only
+  {
+    path: '/beneficiary',
+    element: <ProtectedRoute allowedRoles={['BENEFICIARY']} />,
+    children: [
+      {
+        element: <BeneficiaryLayout />,
+        children: [
+          { index: true, element: <Navigate to="/beneficiary/dashboard" replace /> },
+          { path: 'dashboard', element: lazyPage(() => import('../features/beneficiary-portal/pages/DashboardPage')) },
+          { path: 'profile', element: lazyPage(() => import('../features/beneficiary-portal/pages/ProfilePage')) },
+          { path: 'documents', element: lazyPage(() => import('../features/beneficiary-portal/pages/DocumentsPage')) },
+          { path: 'eligibility', element: lazyPage(() => import('../features/beneficiary-portal/pages/EligibilityPage')) },
+          { path: 'schemes', element: lazyPage(() => import('../features/beneficiary-portal/pages/SchemesPage').then((m) => ({ default: m.SchemeListPage }))) },
+          { path: 'schemes/:id', element: lazyPage(() => import('../features/beneficiary-portal/pages/SchemesPage').then((m) => ({ default: m.SchemeDetailPage }))) },
+          { path: 'applications', element: lazyPage(() => import('../features/beneficiary-portal/pages/ApplicationsPage').then((m) => ({ default: m.ApplicationListPage }))) },
+          { path: 'applications/new', element: lazyPage(() => import('../features/beneficiary-portal/pages/ApplicationsPage').then((m) => ({ default: m.NewApplicationPage }))) },
+          { path: 'applications/:id', element: lazyPage(() => import('../features/beneficiary-portal/pages/ApplicationsPage').then((m) => ({ default: m.ApplicationDetailPage }))) },
+          { path: 'disbursements', element: lazyPage(() => import('../features/beneficiary-portal/pages/DisbursementsPage')) },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+    ],
+  },
+
   // Protected routes â€” wrapped in ProtectedRoute, rendered inside AppShell
   {
     path: '/',
@@ -67,7 +93,7 @@ export const router = createBrowserRouter([
           { path: 'admin/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
 
           // Role-scoped dashboards (all render the same DashboardPage for now)
-          { path: 'portal/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
+          { path: 'portal/dashboard', element: <Navigate to="/beneficiary/dashboard" replace /> },
           { path: 'field/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
           { path: 'district/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
           { path: 'finance/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
@@ -82,7 +108,6 @@ export const router = createBrowserRouter([
           { path: 'disbursement', element: <PlaceholderPage title="Disbursement" description="This feature is coming soon." /> },
           { path: 'compliance', element: <PlaceholderPage title="Compliance" description="This feature is coming soon." /> },
           { path: 'analytics', element: <PlaceholderPage title="Analytics" description="This feature is coming soon." /> },
-          { path: 'beneficiary/profile', element: lazyPage(() => import('../features/beneficiaries/pages/BeneficiaryProfilePage')) },
 
           { path: '*', element: <NotFoundPage /> },
         ],
