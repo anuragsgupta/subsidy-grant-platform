@@ -2,6 +2,8 @@
 import { lazy, Suspense } from 'react';
 import type { ComponentType } from 'react';
 import { BeneficiaryLayout } from '../features/beneficiary-portal/BeneficiaryLayout';
+import { FieldLayout } from '../features/field-portal/FieldLayout';
+import { DistrictLayout } from '../features/district-portal/DistrictLayout';
 import { AppShell } from '../components/layout/AppShell';
 import { ProtectedRoute } from '../routes/ProtectedRoute';
 import { useAuth } from '../contexts/AuthContext';
@@ -63,6 +65,45 @@ export const router = createBrowserRouter([
     ],
   },
 
+  // Field officer portal: own layout + sidebar, FIELD_OFFICER only
+  {
+    path: '/field',
+    element: <ProtectedRoute allowedRoles={['FIELD_OFFICER']} />,
+    children: [
+      {
+        element: <FieldLayout />,
+        children: [
+          { index: true, element: <Navigate to="/field/dashboard" replace /> },
+          { path: 'dashboard', element: lazyPage(() => import('../features/field-portal/pages/DashboardPage')) },
+          { path: 'applications', element: lazyPage(() => import('../features/field-portal/pages/ApplicationListPage')) },
+          { path: 'applications/:id', element: lazyPage(() => import('../features/field-portal/pages/ApplicationDetailPage')) },
+          { path: 'applications/:id/verify', element: lazyPage(() => import('../features/field-portal/pages/VerifyPage')) },
+          { path: 'notifications', element: lazyPage(() => import('../features/field-portal/pages/NotificationsPage')) },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+    ],
+  },
+
+  // District officer portal: own layout + sidebar, DISTRICT_OFFICER only
+  {
+    path: '/district',
+    element: <ProtectedRoute allowedRoles={['DISTRICT_OFFICER']} />,
+    children: [
+      {
+        element: <DistrictLayout />,
+        children: [
+          { index: true, element: <Navigate to="/district/dashboard" replace /> },
+          { path: 'dashboard', element: lazyPage(() => import('../features/district-portal/pages/DashboardPage')) },
+          { path: 'applications', element: lazyPage(() => import('../features/district-portal/pages/ApplicationListPage')) },
+          { path: 'applications/:id', element: lazyPage(() => import('../features/district-portal/pages/ApplicationDetailPage')) },
+          { path: 'notifications', element: lazyPage(() => import('../features/district-portal/pages/NotificationsPage')) },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+    ],
+  },
+
   // Protected routes â€” wrapped in ProtectedRoute, rendered inside AppShell
   {
     path: '/',
@@ -94,8 +135,6 @@ export const router = createBrowserRouter([
 
           // Role-scoped dashboards (all render the same DashboardPage for now)
           { path: 'portal/dashboard', element: <Navigate to="/beneficiary/dashboard" replace /> },
-          { path: 'field/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
-          { path: 'district/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
           { path: 'finance/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
 
           // Placeholder sections
