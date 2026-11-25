@@ -67,12 +67,12 @@ export const router = createBrowserRouter([
 
           // Role-scoped dashboards (all render the same DashboardPage for now)
           { path: 'portal/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
-          { path: 'field/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
+          { path: 'field/dashboard', element: lazyPage(() => import('../features/dashboard/pages/FieldOfficerDashboardPage')) },
           { path: 'district/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
           { path: 'finance/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
 
           // Placeholder sections
-          { path: 'verification', element: <PlaceholderPage title="Verification" description="This feature is coming soon." /> },
+          { path: 'verification', element: lazyPage(() => import('../features/applications/pages/FieldVerificationQueuePage')) },
           { path: 'disbursement', element: <PlaceholderPage title="Disbursement" description="This feature is coming soon." /> },
           { path: 'compliance', element: <PlaceholderPage title="Compliance" description="This feature is coming soon." /> },
           { path: 'analytics', element: <PlaceholderPage title="Analytics" description="This feature is coming soon." /> },

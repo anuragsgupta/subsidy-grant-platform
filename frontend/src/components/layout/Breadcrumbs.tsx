@@ -1,7 +1,10 @@
 import { Link, useLocation } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
+import { ROLE_DEFAULT_ROUTES } from '../../types/auth';
 
 const ROUTE_LABEL_MAP: Record<string, string> = {
   'dashboard':      'Dashboard',
+  'field':          'Field Officer',
   'admin':          'Administration',
   'users':          'Users',
   'new':            'New',
@@ -26,7 +29,9 @@ interface BreadcrumbItem {
 
 export function Breadcrumbs() {
   const { pathname } = useLocation();
+  const { user } = useAuth();
   const segments = pathname.split('/').filter(Boolean);
+  const homeRoute = user ? ROLE_DEFAULT_ROUTES[user.role] : '/dashboard';
 
   const items: BreadcrumbItem[] = segments.map((seg, idx) => ({
     label: ROUTE_LABEL_MAP[seg] ?? seg,
@@ -48,7 +53,7 @@ export function Breadcrumbs() {
 
   return (
     <nav className="flex items-center gap-1 text-sm text-text-secondary" aria-label="Breadcrumb">
-      <Link to="/dashboard" className="hover:text-text-primary transition-colors">
+      <Link to={homeRoute} className="hover:text-text-primary transition-colors">
         Home
       </Link>
       {displayed.map((item, idx) => (
