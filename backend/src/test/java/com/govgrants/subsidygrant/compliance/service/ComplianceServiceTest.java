@@ -35,7 +35,7 @@ class ComplianceServiceTest {
             Mockito.mock(DisbursementTrancheRepository.class), Mockito.mock(ApplicationRepository.class),
             Mockito.mock(StorageService.class), Mockito.mock(NotificationService.class),
             Mockito.mock(ApplicationAccessService.class), Mockito.mock(ApplicationWorkflowService.class),
-            Mockito.mock(BudgetService.class), settings);
+            Mockito.mock(BudgetService.class), settings, 7);
 
     private ComplianceMilestone milestone(Instant due) {
         Application app = Application.builder().id(UUID.randomUUID()).referenceNo("APP-TEST")
@@ -58,6 +58,19 @@ class ComplianceServiceTest {
         assertThat(first).isEqualTo(1);
         assertThat(second).isZero();
         Mockito.verify(flags, Mockito.times(1)).save(any(ComplianceFlag.class));
+    }
+
+    @Test
+    void reminderWindowComesFromProperty() {
+        ComplianceService threeDays = new ComplianceService(milestones, flags,
+                Mockito.mock(DisbursementTrancheRepository.class), Mockito.mock(ApplicationRepository.class),
+                Mockito.mock(StorageService.class), Mockito.mock(NotificationService.class),
+                Mockito.mock(ApplicationAccessService.class), Mockito.mock(ApplicationWorkflowService.class),
+                Mockito.mock(BudgetService.class), settings, 3);
+        Instant now = Instant.parse("2026-11-23T02:00:00Z");
+        threeDays.sendReminders(now);
+        Mockito.verify(milestones).findByStatusInAndDueAtBetween(anyCollection(), Mockito.eq(now),
+                Mockito.eq(now.plus(3, ChronoUnit.DAYS)));
     }
 
     @Test

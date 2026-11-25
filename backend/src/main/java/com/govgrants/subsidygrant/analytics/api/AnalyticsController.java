@@ -3,6 +3,7 @@ package com.govgrants.subsidygrant.analytics.api;
 import com.govgrants.subsidygrant.analytics.service.AnalyticsService;
 import com.govgrants.subsidygrant.common.api.CurrentActor;
 import com.govgrants.subsidygrant.common.response.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,6 +48,13 @@ public class AnalyticsController {
     public ApiResponse<List<Map<String, Object>>> compliance(@RequestParam(required = false) UUID schemeId,
                                                              @RequestParam(required = false) Long regionId, HttpServletRequest http) {
         return ApiResponse.success("Compliance", service.compliance(schemeId, regionId, CurrentActor.require(http)));
+    }
+
+    @GetMapping("/regional")
+    @Operation(summary = "Per-region budget rollup and compliance rate (ADMIN, FINANCE_APPROVER)")
+    public ApiResponse<List<Map<String, Object>>> regional(@RequestParam(required = false) UUID schemeId,
+                                                           @RequestParam(required = false) Long regionId, HttpServletRequest http) {
+        return ApiResponse.success("Regional summary", service.regional(schemeId, regionId, CurrentActor.require(http)));
     }
 
     @GetMapping("/demand-vs-budget")

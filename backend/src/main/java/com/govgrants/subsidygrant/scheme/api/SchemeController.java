@@ -1,11 +1,14 @@
 package com.govgrants.subsidygrant.scheme.api;
 
+import com.govgrants.subsidygrant.common.api.CurrentActor;
 import com.govgrants.subsidygrant.common.response.ApiResponse;
 import com.govgrants.subsidygrant.common.response.PagedResponse;
 import com.govgrants.subsidygrant.enums.SchemeStatus;
+import com.govgrants.subsidygrant.scheme.service.MilestonePlanService;
 import com.govgrants.subsidygrant.scheme.service.SchemeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -32,9 +35,11 @@ public class SchemeController {
     private static final int MAX_SIZE = 100;
 
     private final SchemeService schemeService;
+    private final MilestonePlanService milestonePlanService;
 
-    public SchemeController(SchemeService schemeService) {
+    public SchemeController(SchemeService schemeService, MilestonePlanService milestonePlanService) {
         this.schemeService = schemeService;
+        this.milestonePlanService = milestonePlanService;
     }
 
     // -------------------------------------------------------------------------
@@ -104,6 +109,25 @@ public class SchemeController {
     public ResponseEntity<Void> deleteCriterion(@PathVariable UUID id, @PathVariable UUID criterionId) {
         schemeService.deleteCriterion(id, criterionId);
         return ResponseEntity.noContent().build();
+    }
+
+    // -------------------------------------------------------------------------
+    // Disbursement plan (milestone templates) — REQ-SCH-05, BR-DSB-1
+    // -------------------------------------------------------------------------
+
+    @GetMapping("/{id}/milestone-plan")
+    @Operation(summary = "Get a scheme's milestone/disbursement plan (ADMIN, FINANCE_APPROVER)")
+    public ApiResponse<MilestonePlanResponse> getMilestonePlan(@PathVariable UUID id, HttpServletRequest http) {
+        return ApiResponse.success("Milestone plan", milestonePlanService.get(id, CurrentActor.require(http)));
+    }
+
+    @PutMapping("/{id}/milestone-plan")
+    @Operation(summary = "Replace a scheme's milestone/disbursement plan (ADMIN; 409 once tranches exist)")
+    public ApiResponse<MilestonePlanResponse> replaceMilestonePlan(@PathVariable UUID id,
+                                                                   @RequestBody List<MilestonePlanItem> plan,
+                                                                   HttpServletRequest http) {
+        return ApiResponse.success("Milestone plan updated",
+                milestonePlanService.replace(id, plan, CurrentActor.require(http)));
     }
 
     // -------------------------------------------------------------------------

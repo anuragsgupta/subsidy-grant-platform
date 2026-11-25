@@ -16,6 +16,9 @@ public interface DisbursementTrancheRepository extends JpaRepository<Disbursemen
 
     boolean existsByApplicationId(UUID applicationId);
 
+    /** A scheme's milestone plan is locked once any of its applications has tranches. */
+    boolean existsByApplication_Scheme_Id(UUID schemeId);
+
     @Query("""
             select t from DisbursementTranche t
             where t.status in :statuses and (:all = true or t.application.regionId in :regions)
