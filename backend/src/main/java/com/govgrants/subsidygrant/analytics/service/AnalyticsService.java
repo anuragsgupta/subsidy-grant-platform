@@ -112,6 +112,36 @@ public class AnalyticsService {
                 ORDER BY s.name, r.name""".formatted(PENDING), "b.scheme_id", "b.region_id", schemeId, regionId, actor);
     }
 
+    /**
+     * Regional dashboard (ADMIN, FA): budget allocated / committed / disbursed / remaining summed across schemes per
+     * region, plus milestone compliance. complianceRate = VERIFIED / (VERIFIED + OVERDUE) * 100, null when no
+     * milestone has reached either outcome. Budget and milestones are unioned so neither inflates the other's sums.
+     */
+    public List<Map<String, Object>> regional(UUID schemeId, Long regionId, ActorContext actor) {
+        access.requireRole(actor, ADMIN, FINANCE_APPROVER);
+        return query("""
+                SELECT r.id AS "regionId", r.name AS "regionName",
+                       SUM(x.allocated) AS allocated, SUM(x.committed) AS committed, SUM(x.disbursed) AS disbursed,
+                       SUM(x.allocated - x.committed - x.disbursed) AS remaining,
+                       SUM(x.milestone) AS "totalMilestones", SUM(x.verified) AS "verifiedMilestones",
+                       SUM(x.overdue) AS "overdueMilestones",
+                       CASE WHEN SUM(x.verified + x.overdue) = 0 THEN NULL
+                            ELSE ROUND(SUM(x.verified) * 100.0 / SUM(x.verified + x.overdue), 2) END AS "complianceRate"
+                FROM (SELECT b.scheme_id, b.region_id, b.allocated, b.committed, b.disbursed,
+                             0 AS milestone, 0 AS verified, 0 AS overdue
+                      FROM public.scheme_region_budget b
+                      UNION ALL
+                      SELECT a.scheme_id, a.region_id, 0, 0, 0, 1,
+                             CASE WHEN m.status = 'VERIFIED' THEN 1 ELSE 0 END,
+                             CASE WHEN m.status = 'OVERDUE' THEN 1 ELSE 0 END
+                      FROM public.compliance_milestone m
+                      JOIN public.application a ON a.id = m.application_id) x
+                JOIN public.region r ON r.id = x.region_id
+                WHERE TRUE %s
+                GROUP BY r.id, r.name
+                ORDER BY r.name""", "x.scheme_id", "x.region_id", schemeId, regionId, actor);
+    }
+
     /** Appends scheme/region filters and the caller's region scope (descendants included) to {@code sql}'s %s slot. */
     private List<Map<String, Object>> query(String sql, String schemeCol, String regionCol, UUID schemeId, Long regionId,
                                             ActorContext actor) {

@@ -20,7 +20,7 @@ import com.govgrants.subsidygrant.scheme.service.BudgetService;
 import com.govgrants.subsidygrant.storage.domain.StoredFile;
 import com.govgrants.subsidygrant.storage.service.StorageService;
 import com.govgrants.subsidygrant.user.service.SettingsCacheService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -40,11 +40,9 @@ import static com.govgrants.subsidygrant.compliance.domain.ComplianceMilestone.S
 
 /** Milestone evidence, verification, overdue flagging, reminders and flag actions (REQ-CMP-*, BR-CMP-*). */
 @Service
-@RequiredArgsConstructor
 public class ComplianceService {
 
     private static final List<ComplianceMilestone.Status> OPEN = List.of(PENDING, SUBMITTED, REJECTED);
-    private static final int REMINDER_DAYS = 7;
 
     private final ComplianceMilestoneRepository milestoneRepository;
     private final ComplianceFlagRepository flagRepository;
@@ -56,6 +54,26 @@ public class ComplianceService {
     private final ApplicationWorkflowService workflow;
     private final BudgetService budgetService;
     private final SettingsCacheService settings;
+    private final int reminderDays;
+
+    public ComplianceService(ComplianceMilestoneRepository milestoneRepository, ComplianceFlagRepository flagRepository,
+                             DisbursementTrancheRepository trancheRepository, ApplicationRepository applicationRepository,
+                             StorageService storageService, NotificationService notifications,
+                             ApplicationAccessService access, ApplicationWorkflowService workflow,
+                             BudgetService budgetService, SettingsCacheService settings,
+                             @Value("${compliance.reminder-days:7}") int reminderDays) {
+        this.milestoneRepository = milestoneRepository;
+        this.flagRepository = flagRepository;
+        this.trancheRepository = trancheRepository;
+        this.applicationRepository = applicationRepository;
+        this.storageService = storageService;
+        this.notifications = notifications;
+        this.access = access;
+        this.workflow = workflow;
+        this.budgetService = budgetService;
+        this.settings = settings;
+        this.reminderDays = reminderDays;
+    }
 
     // ── Evidence and verification ───────────────────────────────────────────────────────────────
 
@@ -141,16 +159,16 @@ public class ComplianceService {
         return opened;
     }
 
-    /** Beneficiary reminder for milestones due within 7 days; one per milestone (dedupe key). */
+    /** Beneficiary reminder for milestones due within compliance.reminder-days; one per milestone and due date (dedupe key). */
     @Transactional
     public int sendReminders(Instant now) {
         int sent = 0;
         for (ComplianceMilestone m : milestoneRepository.findByStatusInAndDueAtBetween(List.of(PENDING, REJECTED),
-                now, now.plus(REMINDER_DAYS, ChronoUnit.DAYS))) {
+                now, now.plus(reminderDays, ChronoUnit.DAYS))) {
             var user = m.getApplication().getBeneficiary().getUser();
             if (user == null) continue;
             notifications.notifyUserOnce("DUE7-" + m.getId() + "-" + m.getDueAt().toEpochMilli(), user.getId(),
-                    "COMPLIANCE_REMINDER", "Milestone due soon", m.getName() + " is due within " + REMINDER_DAYS + " days",
+                    "COMPLIANCE_REMINDER", "Milestone due soon", m.getName() + " is due within " + reminderDays + " days",
                     "/portal/compliance");
             sent++;
         }
