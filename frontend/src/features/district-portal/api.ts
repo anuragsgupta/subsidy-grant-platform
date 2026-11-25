@@ -1,7 +1,11 @@
+import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../services/api-client';
 import type { PagedResponse } from '../../types/api.types';
 import { fieldApi } from '../field-portal/api';
 import type { AppDetail, AppSummary } from '../field-portal/api';
+import type { Milestone, MilestoneStatus } from '../beneficiary-portal/api';
+
+export type { Milestone, MilestoneStatus };
 
 // Real-API client for the /district portal. Shared reads (history, reports, beneficiary, files, notifications) come from the field portal client.
 export * from '../field-portal/api';
@@ -26,7 +30,15 @@ export const districtApi = {
   scheme: (schemeId: string) => apiClient.get<SchemeInfo>(`/schemes/${schemeId}`).then((r) => r.data),
   decide: (id: string, body: DecisionRequest) => apiClient.post<DDetail>(`/applications/${id}/decision`, body).then((r) => r.data),
   escalate: (id: string, comment: string) => apiClient.post<DDetail>(`/applications/${id}/escalate`, { comment }).then((r) => r.data),
+  /** Region-scoped by the backend; Spring splits the comma list into the status set. */
+  milestones: (statuses: MilestoneStatus[]) =>
+    apiClient.get<Milestone[]>('/compliance/milestones', { params: { status: statuses.join(',') } }).then((r) => r.data),
+  review: (id: string, body: { verified: true } | { verified: false; reason: string }) =>
+    apiClient.post<Milestone>(`/compliance/milestones/${id}/review`, body).then((r) => r.data),
 };
+
+export const useMilestones = (statuses: MilestoneStatus[]) =>
+  useQuery({ queryKey: ['fp', 'compliance', statuses.join(',')], queryFn: () => districtApi.milestones(statuses) });
 
 export const levelOf = (a: { currentLevel: string | null; status: string }): DistrictLevel | null =>
   a.currentLevel === 'DISTRICT' || a.currentLevel === 'SECOND_DISTRICT' ? a.currentLevel

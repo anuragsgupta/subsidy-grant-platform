@@ -98,6 +98,7 @@ export const router = createBrowserRouter([
           { path: 'dashboard', element: lazyPage(() => import('../features/district-portal/pages/DashboardPage')) },
           { path: 'applications', element: lazyPage(() => import('../features/district-portal/pages/ApplicationListPage')) },
           { path: 'applications/:id', element: lazyPage(() => import('../features/district-portal/pages/ApplicationDetailPage')) },
+          { path: 'compliance', element: lazyPage(() => import('../features/district-portal/pages/ComplianceReviewPage')) },
           { path: 'notifications', element: lazyPage(() => import('../features/district-portal/pages/NotificationsPage')) },
           { path: '*', element: <NotFoundPage /> },
         ],
