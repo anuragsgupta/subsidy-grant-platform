@@ -37,15 +37,22 @@ export default function VerificationDetailPage() {
       await client.invalidateQueries({ queryKey: ['applications', id, 'history'] });
     },
   });
-  const target = (kind: WorkflowAction) => app && user ? statusForAction(app.status, user.role, kind, app.verificationLevel) : null;
+  const reviewLevel = app?.currentLevel ?? app?.verificationLevel;
+  const target = (kind: WorkflowAction) => app && user ? statusForAction(app.status, user.role, kind, reviewLevel) : null;
   const perform = (kind: WorkflowAction | 'escalate') => {
     if (!comment.trim()) return;
     setFeedback('');
     action.mutate({ kind, note: comment.trim() });
   };
-  const canAct = Boolean(user && ['ADMIN', 'FIELD_OFFICER', 'DISTRICT_OFFICER', 'FINANCE_APPROVER'].includes(user.role));
-  const escalationLevel = app ? levelForStatus(app.status, app.verificationLevel) : null;
-  const canEscalate = Boolean(app && user && escalationLevel && roleForLevel(escalationLevel) === user.role && ['SUBMITTED', 'UNDER_REVIEW', 'CLARIFICATION_REQUIRED', 'ON_HOLD'].includes(app.status));
+  const canAct = app?.availableActions
+    ? app.availableActions.includes('DECIDE')
+    : Boolean(user && ['ADMIN', 'FIELD_OFFICER', 'DISTRICT_OFFICER', 'FINANCE_APPROVER'].includes(user.role));
+  const escalationLevel = app ? levelForStatus(app.status, reviewLevel) : null;
+  const canEscalate = app?.availableActions
+    ? app.availableActions.includes('ESCALATE')
+    : Boolean(app && user && escalationLevel && roleForLevel(escalationLevel) === user.role && ['SUBMITTED', 'UNDER_REVIEW', 'CLARIFICATION_REQUIRED', 'ON_HOLD'].includes(app.status));
+  const hasComment = Boolean(comment.trim());
+  const hasDecisionComment = comment.trim().length >= 10;
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
@@ -55,10 +62,10 @@ export default function VerificationDetailPage() {
           <header>
             <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">Verification review · {app.referenceNo}</p>
             <h1 className="mt-1 text-3xl font-semibold">{app.beneficiaryFullName}</h1>
-            <p className="mt-2 text-slate-600">{app.schemeName} ·             current owner level: {currentLevel(app.status, app.verificationLevel)}</p>
+            <p className="mt-2 text-slate-600">{app.schemeName} · current owner level: {currentLevel(app.status, reviewLevel)}</p>
           </header>
           <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[['Status', app.status.replace(/_/g, ' ')], ['Requested grant', `₹${app.requestedAmount.toLocaleString()}`], ['Eligibility score', app.eligibilityScore == null ? 'Not returned' : `${app.eligibilityScore}/100`], ['Assigned level', app.verificationLevel || currentLevel(app.status, app.verificationLevel)]].map(([label, value]) => (
+            {[['Status', app.status.replace(/_/g, ' ')], ['Requested grant', `₹${app.requestedAmount.toLocaleString()}`], ['Eligibility score', app.eligibilityScore == null ? 'Not returned' : `${app.eligibilityScore}/100`], ['Assigned level', reviewLevel || currentLevel(app.status, reviewLevel)]].map(([label, value]) => (
               <div key={label} className="rounded-xl border bg-white p-4"><p className="text-sm text-slate-500">{label}</p><p className="mt-1 font-semibold">{value}</p></div>
             ))}
           </section>
@@ -70,10 +77,10 @@ export default function VerificationDetailPage() {
               <textarea aria-label="Decision comment" required className="mt-2 min-h-24 w-full rounded-md border px-3 py-2" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Add verification findings or the reason for this decision…" />
             </label>
             <div className="flex flex-wrap gap-3">
-              <Button disabled={!canAct || !target('approve') || !comment.trim() || action.isPending} onClick={() => perform('approve')}>Approve</Button>
-              <Button variant="destructive" disabled={!canAct || !target('reject') || !comment.trim() || action.isPending} onClick={() => perform('reject')}>Reject</Button>
-              <Button variant="outline" disabled={!canAct || !target('clarification') || !comment.trim() || action.isPending} onClick={() => perform('clarification')}>Request clarification</Button>
-              <Button variant="outline" disabled={!canAct || !canEscalate || !comment.trim() || action.isPending} onClick={() => perform('escalate')}>Escalate</Button>
+              <Button disabled={!canAct || !target('approve') || !hasComment || action.isPending} onClick={() => perform('approve')}>Approve</Button>
+              <Button variant="destructive" disabled={!canAct || !target('reject') || !hasDecisionComment || action.isPending} onClick={() => perform('reject')}>Reject</Button>
+              <Button variant="outline" disabled={!canAct || !target('clarification') || !hasDecisionComment || action.isPending} onClick={() => perform('clarification')}>Request clarification</Button>
+              <Button variant="outline" disabled={!canEscalate || !hasComment || action.isPending} onClick={() => perform('escalate')}>Escalate</Button>
             </div>
           </section>
           <section className="rounded-xl border bg-white p-6">

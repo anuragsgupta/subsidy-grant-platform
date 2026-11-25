@@ -30,7 +30,12 @@ async function submit(id: string): Promise<Application> {
   return data;
 }
 async function decide(id: string, action: 'APPROVE' | 'REJECT' | 'CLARIFICATION', comment: string): Promise<Application> {
-  const { data } = await apiClient.post<Application>(`/applications/${id}/decision`, { action, comment });
+  const decision = action === 'CLARIFICATION' ? 'RETURN' : action;
+  const { data } = await apiClient.post<Application>(`/applications/${id}/decision`, {
+    decision,
+    comment,
+    ...(decision === 'REJECT' ? { publicRemark: comment } : {}),
+  });
   return data;
 }
 async function history(id: string): Promise<ApplicationStatusHistory[]> {

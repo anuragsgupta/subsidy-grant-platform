@@ -24,6 +24,14 @@ describe('workflow adapter', () => {
     expect(currentLevel('UNDER_REVIEW')).toBe('FIELD');
     expect(currentLevel('FIELD_VERIFIED')).toBe('DISTRICT');
     expect(currentLevel('DISTRICT_APPROVED')).toBe('FINANCE');
+    expect(currentLevel('FINANCE_REVIEW')).toBe('FINANCE');
+    expect(currentLevel('SECOND_REVIEW')).toBe('SECOND_DISTRICT');
     expect(currentLevel('COMPLETED')).toBe('—');
+  });
+  it('allows finance decisions only for the finance review state', () => {
+    expect(statusForAction('FINANCE_REVIEW', 'FINANCE_APPROVER', 'approve', 'FINANCE')).toBe('APPROVED');
+    expect(statusForAction('FINANCE_REVIEW', 'FINANCE_APPROVER', 'reject', 'FINANCE')).toBe('REJECTED');
+    expect(statusForAction('FINANCE_REVIEW', 'FINANCE_APPROVER', 'clarification', 'FINANCE')).toBeNull();
+    expect(statusForAction('FINANCE_REVIEW', 'DISTRICT_OFFICER', 'approve', 'FINANCE')).toBeNull();
   });
 });
