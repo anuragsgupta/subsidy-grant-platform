@@ -19,6 +19,7 @@ import org.mockito.Mockito;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -79,5 +80,19 @@ class ComplianceServiceTest {
         Instant now = Instant.parse("2026-11-23T02:00:00Z");
         service.runOverdueCheck(now);
         Mockito.verify(milestones).findByStatusInAndDueAtBefore(anyCollection(), Mockito.eq(now.minus(7, ChronoUnit.DAYS)));
+    }
+
+    @Test
+    void submittedMilestonePastDueStaysSubmittedWithoutFlag() {
+        Mockito.when(settings.getInt("compliance.graceDays")).thenReturn(7);
+        ComplianceMilestone submitted = milestone(Instant.now().minus(30, ChronoUnit.DAYS));
+        submitted.setStatus(ComplianceMilestone.Status.SUBMITTED);
+        // Behave like the real query: only milestones whose status is in the requested set.
+        Mockito.when(milestones.findByStatusInAndDueAtBefore(anyCollection(), any(Instant.class)))
+                .thenAnswer(inv -> ((Collection<?>) inv.getArgument(0)).contains(submitted.getStatus()) ? List.of(submitted) : List.of());
+
+        assertThat(service.runOverdueCheck(Instant.now())).isZero();
+        assertThat(submitted.getStatus()).isEqualTo(ComplianceMilestone.Status.SUBMITTED);
+        Mockito.verify(flags, Mockito.never()).save(any(ComplianceFlag.class));
     }
 }

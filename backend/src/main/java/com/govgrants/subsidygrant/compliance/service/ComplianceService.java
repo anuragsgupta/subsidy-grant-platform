@@ -42,7 +42,8 @@ import static com.govgrants.subsidygrant.compliance.domain.ComplianceMilestone.S
 @Service
 public class ComplianceService {
 
-    private static final List<ComplianceMilestone.Status> OPEN = List.of(PENDING, SUBMITTED, REJECTED);
+    // SUBMITTED is excluded: evidence arrived on time, review lag is not the beneficiary's fault.
+    private static final List<ComplianceMilestone.Status> OVERDUE_CANDIDATES = List.of(PENDING, REJECTED);
 
     private final ComplianceMilestoneRepository milestoneRepository;
     private final ComplianceFlagRepository flagRepository;
@@ -132,13 +133,13 @@ public class ComplianceService {
         sendReminders(now);
     }
 
-    /** BR-CMP-1: open milestones past due + graceDays become OVERDUE with one flag each (idempotent per day). */
+    /** BR-CMP-1: PENDING/REJECTED milestones past due + graceDays become OVERDUE with one flag each (idempotent per day). */
     @Transactional
     public int runOverdueCheck(Instant now) {
         Instant start = LocalDate.ofInstant(now, ZoneOffset.UTC).atStartOfDay().toInstant(ZoneOffset.UTC);
         Instant cutoff = now.minus(settings.getInt("compliance.graceDays"), ChronoUnit.DAYS);
         int opened = 0;
-        for (ComplianceMilestone m : milestoneRepository.findByStatusInAndDueAtBefore(OPEN, cutoff)) {
+        for (ComplianceMilestone m : milestoneRepository.findByStatusInAndDueAtBefore(OVERDUE_CANDIDATES, cutoff)) {
             m.setStatus(OVERDUE);
             milestoneRepository.save(m);
             if (flagRepository.existsByMilestoneIdAndFlagTypeAndOpenedAtBetween(m.getId(), ComplianceFlag.Type.OVERDUE,

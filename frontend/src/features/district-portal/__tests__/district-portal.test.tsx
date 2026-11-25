@@ -10,20 +10,29 @@ vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => mockAuth }));
 const paged = (content: unknown[], totalElements = content.length) => ({ content, currentPage: 0, pageSize: 20, totalElements, totalPages: 1, last: true });
 const row = (id: string, escalatedAt: string | null) => ({ id, referenceNo: `REF-${id}`, beneficiaryFullName: `Ben ${id}`, schemeName: 'Housing', status: 'DISTRICT_REVIEW', riskTier: 'HIGH', pendingSince: '2020-01-01T00:00:00Z', escalatedAt });
 
+const milestone = { id: 'm1', applicationId: 'a1', referenceNo: 'REF-9', beneficiaryName: 'Asha', schemeName: 'Housing', trancheId: 't1', sequence: 1, name: 'Roof complete', description: 'Photo of the finished roof', dueAt: '2026-12-01T12:00:00Z', status: 'SUBMITTED', submittedAt: '2026-11-20T12:00:00Z', verifiedAt: null, rejectionReason: null, evidenceFileId: 'f1' };
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
 vi.mock('../api', async (orig) => {
   const actual = await orig<typeof import('../api')>();
   return {
     ...actual,
-    districtApi: {
-      ...actual.districtApi,
+    // Patched in place so hooks inside api.ts (useMilestones) see the mocks too.
+    districtApi: Object.assign(actual.districtApi, {
       list: vi.fn(({ status }: { status?: string }) => Promise.resolve(paged([], status === 'DISTRICT_REVIEW' ? 5 : 2))),
       queue: vi.fn(() => Promise.resolve(paged([row('1', '2020-02-01T00:00:00Z'), row('2', null), row('3', '2020-02-02T00:00:00Z')], 7))),
       decide: vi.fn(() => Promise.resolve({})),
-    },
+      milestones: vi.fn(() => Promise.resolve([milestone])),
+      review: vi.fn(() => Promise.resolve({})),
+      file: vi.fn(() => Promise.resolve(new Blob(['%PDF'], { type: 'application/pdf' }))),
+    }),
     useUnreadCount: () => ({ data: 4, isError: false }),
   };
 });
 
+import { toast } from 'sonner';
+import { ApiError } from '../../../services/api-client';
+import ComplianceReviewPage from '../pages/ComplianceReviewPage';
 import { ProtectedRoute } from '../../../routes/ProtectedRoute';
 import { districtApi, validateDecision, buildDecision } from '../api';
 import type { DecisionDraft } from '../api';
@@ -51,6 +60,7 @@ describe('district DashboardPage', () => {
     expect(screen.getByTestId('stat-Second review')).toHaveTextContent('2');
     expect(screen.getByTestId('stat-Escalated')).toHaveTextContent('2');
     expect(screen.getByTestId('stat-Unread notifications')).toHaveTextContent('4');
+    expect(screen.getByTestId('stat-Evidence awaiting review')).toHaveTextContent('1');
     expect(await screen.findByText('REF-1')).toBeInTheDocument();
   });
 });
@@ -98,5 +108,38 @@ describe('DecisionPanel', () => {
     expect(screen.queryByLabelText('Approved amount')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Submit decision' }));
     await waitFor(() => expect(districtApi.decide).toHaveBeenCalledWith('a1', { level: 'SECOND_DISTRICT', decision: 'APPROVE' }));
+  });
+});
+
+describe('ComplianceReviewPage', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const openReview = async () => {
+    renderWithProviders(<ComplianceReviewPage />);
+    expect(await screen.findByRole('link', { name: 'REF-9' })).toHaveAttribute('href', '/district/applications/a1');
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(await screen.findByText('Photo of the finished roof')).toBeInTheDocument();
+  };
+  it('lists submitted evidence by default and verifies with {verified:true}', async () => {
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(districtApi.review).toHaveBeenCalledWith('m1', { verified: true }));
+  });
+  it('keeps Reject disabled while the reason is blank', async () => {
+    await openReview();
+    const reject = screen.getByRole('button', { name: 'Reject' });
+    expect(reject).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Rejection reason/), { target: { value: '   ' } });
+    expect(reject).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Rejection reason/), { target: { value: ' Blurry photo ' } });
+    fireEvent.click(reject);
+    await waitFor(() => expect(districtApi.review).toHaveBeenCalledWith('m1', { verified: false, reason: 'Blurry photo' }));
+  });
+  it('on 409 shows the already-reviewed toast and refetches', async () => {
+    vi.mocked(districtApi.review).mockRejectedValueOnce(new ApiError('MILESTONE_NOT_SUBMITTED', 'Evidence has not been submitted', undefined, 409));
+    await openReview();
+    const calls = vi.mocked(districtApi.milestones).mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This evidence was already reviewed.'));
+    await waitFor(() => expect(vi.mocked(districtApi.milestones).mock.calls.length).toBeGreaterThan(calls));
   });
 });

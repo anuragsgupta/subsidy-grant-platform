@@ -30,6 +30,12 @@ export interface AppDetail extends AppSummary { eligibilityScore: number | null;
 export interface HistoryRow { id: string; fromStatus: string | null; toStatus: string; action: string; publicRemark: string | null; occurredAt: string }
 export interface Tranche { id: string; applicationId: string; referenceNo: string; sequence: number; amount: number; status: string; dueAt: string | null; releasedAt: string | null; paidAt: string | null; treasuryReference: string | null; milestoneName: string | null }
 export interface Region { id: number; code: string; name: string }
+export type MilestoneStatus = 'PENDING' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'OVERDUE';
+export interface Milestone {
+  id: string; applicationId: string; referenceNo: string; beneficiaryName: string; schemeName: string; trancheId: string | null;
+  sequence: number; name: string; description: string | null; dueAt: string; status: MilestoneStatus; submittedAt: string | null;
+  verifiedAt: string | null; rejectionReason: string | null; evidenceFileId: string | null;
+}
 
 export const portalApi = {
   /** null when the beneficiary has not created a profile yet (backend 404). */
@@ -55,7 +61,24 @@ export const portalApi = {
   history: (id: string) => apiClient.get<HistoryRow[]>(`/applications/${id}/history`).then((r) => r.data),
   apply: (schemeId: string, requestedAmount: number) => apiClient.post<AppDetail>('/applications', { schemeId, requestedAmount }).then((r) => r.data),
   tranches: (applicationId: string) => apiClient.get<Tranche[]>(`/applications/${applicationId}/disbursement`).then((r) => r.data),
+  /** Own milestones across all applications (backend scopes by owner). */
+  milestones: () => apiClient.get<Milestone[]>('/compliance/milestones').then((r) => r.data),
+  submitEvidence: (milestoneId: string, file: File, onProgress?: (pct: number) => void) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiClient.post<Milestone>(`/compliance/milestones/${milestoneId}/evidence`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => { if (e.total) onProgress?.(Math.round((e.loaded / e.total) * 100)); },
+    }).then((r) => r.data);
+  },
 };
+
+// Mirrors StorageService.DOCUMENTS and MAX_BYTES (backend checks magic bytes; this is only the early check).
+export const EVIDENCE_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+export const EVIDENCE_MAX_BYTES = 5 * 1024 * 1024;
+export const EVIDENCE_HINT = 'PDF, JPEG or PNG, up to 5 MB';
+export const validateEvidence = (f: File) =>
+  !EVIDENCE_TYPES.includes(f.type) ? 'File must be a PDF, JPEG or PNG.' : f.size > EVIDENCE_MAX_BYTES ? 'File must be 5 MB or smaller.' : null;
 
 export const useMyProfile = () => useQuery({ queryKey: ['bp', 'me'], queryFn: portalApi.me });
 export const useMyEligibility = () => useQuery({ queryKey: ['bp', 'eligibility'], queryFn: portalApi.eligibility });

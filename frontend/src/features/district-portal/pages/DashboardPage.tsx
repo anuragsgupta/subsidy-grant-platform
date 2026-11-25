@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { QueryState } from '../../../components/states/QueryState';
-import { districtApi, daysSince, useUnreadCount } from '../api';
+import { districtApi, daysSince, useMilestones, useUnreadCount } from '../api';
 import { Heading, Panel, Pill, RiskPill } from '../ui';
 
 const Stat = ({ title, value, to }: { title: string; value: number | string; to?: string }) => (
@@ -18,19 +18,21 @@ export default function DashboardPage() {
   const first = useQuery({ queryKey: ['fp', 'dd', 'first'], queryFn: () => districtApi.list({ status: 'DISTRICT_REVIEW', size: 1 }) });
   const second = useQuery({ queryKey: ['fp', 'dd', 'second'], queryFn: () => districtApi.list({ status: 'SECOND_REVIEW', size: 1 }) });
   const unread = useUnreadCount();
+  const evidence = useMilestones(['SUBMITTED']);
   const rows = queue.data?.content ?? [];
   const escalated = rows.filter((a) => a.escalatedAt != null).length;
-  const failed = queue.isError || first.isError || second.isError;
+  const failed = queue.isError || first.isError || second.isError || evidence.isError;
   return (
     <>
       <Heading title="Dashboard" hint="Applications waiting for your district review." />
-      <QueryState isLoading={queue.isLoading || first.isLoading || second.isLoading} isError={failed} error={queue.error ?? first.error ?? second.error} isEmpty={false}
-        onRetry={() => { void queue.refetch(); void first.refetch(); void second.refetch(); }}>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <QueryState isLoading={queue.isLoading || first.isLoading || second.isLoading || evidence.isLoading} isError={failed} error={queue.error ?? first.error ?? second.error ?? evidence.error} isEmpty={false}
+        onRetry={() => { void queue.refetch(); void first.refetch(); void second.refetch(); void evidence.refetch(); }}>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <Stat title="Review queue" value={queue.data?.totalElements ?? 0} to="/district/applications?queue=1" />
           <Stat title="District review" value={first.data?.totalElements ?? 0} to="/district/applications?status=DISTRICT_REVIEW" />
           <Stat title="Second review" value={second.data?.totalElements ?? 0} to="/district/applications?status=SECOND_REVIEW" />
           <Stat title="Escalated" value={escalated} />
+          <Stat title="Evidence awaiting review" value={evidence.data?.length ?? 0} to="/district/compliance" />
           <Stat title="Unread notifications" value={unread.isError ? '—' : unread.data ?? 0} to="/district/notifications" />
         </div>
         {(queue.data?.totalElements ?? 0) > 100 && <p className="mt-2 text-xs text-text-secondary">Escalated count covers the oldest 100 queued applications only.</p>}
