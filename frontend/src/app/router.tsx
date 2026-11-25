@@ -4,6 +4,7 @@ import type { ComponentType } from 'react';
 import { BeneficiaryLayout } from '../features/beneficiary-portal/BeneficiaryLayout';
 import { FieldLayout } from '../features/field-portal/FieldLayout';
 import { DistrictLayout } from '../features/district-portal/DistrictLayout';
+import { FinanceLayout } from '../features/finance-portal/FinanceLayout';
 import { AppShell } from '../components/layout/AppShell';
 import { ProtectedRoute } from '../routes/ProtectedRoute';
 import { useAuth } from '../contexts/AuthContext';
@@ -104,6 +105,26 @@ export const router = createBrowserRouter([
     ],
   },
 
+  // Finance approver portal: own layout + sidebar, FINANCE_APPROVER only
+  {
+    path: '/finance',
+    element: <ProtectedRoute allowedRoles={['FINANCE_APPROVER']} />,
+    children: [
+      {
+        element: <FinanceLayout />,
+        children: [
+          { index: true, element: <Navigate to="/finance/dashboard" replace /> },
+          { path: 'dashboard', element: lazyPage(() => import('../features/finance-portal/pages/DashboardPage')) },
+          { path: 'disbursements', element: lazyPage(() => import('../features/finance-portal/pages/DisbursementsPage')) },
+          { path: 'applications/:id', element: lazyPage(() => import('../features/finance-portal/pages/ApplicationSchedulePage')) },
+          { path: 'analytics', element: lazyPage(() => import('../features/finance-portal/pages/RegionalAnalyticsPage')) },
+          { path: 'notifications', element: lazyPage(() => import('../features/finance-portal/pages/NotificationsPage')) },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+    ],
+  },
+
   // Protected routes â€” wrapped in ProtectedRoute, rendered inside AppShell
   {
     path: '/',
@@ -135,7 +156,6 @@ export const router = createBrowserRouter([
 
           // Role-scoped dashboards (all render the same DashboardPage for now)
           { path: 'portal/dashboard', element: <Navigate to="/beneficiary/dashboard" replace /> },
-          { path: 'finance/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
 
           // Placeholder sections
           { path: 'eligibility', element: lazyPage(() => import('../features/eligibility/pages/EligibilityListPage')) },
