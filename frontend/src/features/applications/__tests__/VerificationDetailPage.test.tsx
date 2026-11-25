@@ -56,4 +56,36 @@ describe('VerificationDetailPage', () => {
     await user.click(screen.getByRole('button', { name: 'Request clarification' }));
     await waitFor(() => expect(decide).toHaveBeenCalledWith('a1', 'CLARIFICATION', 'Please provide supporting documents'));
   });
+  it('enables valid finance decisions from the backend review level and actions', async () => {
+    const user = userEvent.setup();
+    useAuth.mockReturnValue({ user: { role: 'FINANCE_APPROVER' } });
+    getApplication.mockResolvedValue({
+      ...item,
+      status: 'FINANCE_REVIEW',
+      currentLevel: 'FINANCE',
+      availableActions: ['DECIDE', 'ESCALATE'],
+    });
+    decide.mockResolvedValue({ ...item, status: 'APPROVED' });
+    history.mockResolvedValue([]);
+
+    renderPage();
+
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    const reject = screen.getByRole('button', { name: 'Reject' });
+    const clarification = screen.getByRole('button', { name: 'Request clarification' });
+    const escalateButton = screen.getByRole('button', { name: 'Escalate' });
+    expect(approve).toBeDisabled();
+    expect(reject).toBeDisabled();
+    expect(clarification).toBeDisabled();
+    expect(escalateButton).toBeDisabled();
+
+    await user.type(screen.getByRole('textbox', { name: 'Decision comment' }), 'Finance review completed successfully');
+    expect(approve).toBeEnabled();
+    expect(reject).toBeEnabled();
+    expect(clarification).toBeDisabled();
+    expect(escalateButton).toBeEnabled();
+
+    await user.click(approve);
+    await waitFor(() => expect(decide).toHaveBeenCalledWith('a1', 'APPROVE', 'Finance review completed successfully'));
+  });
 });

@@ -20,6 +20,23 @@ describe('applicationService', () => {
     await expect(applicationService.setStatus('app-1', 'FIELD_VERIFIED')).resolves.toMatchObject({ status: 'FIELD_VERIFIED' });
     expect(mock.history.patch[0].data).toBe('{"status":"FIELD_VERIFIED"}');
   });
+  it('sends backend decision fields and a public remark for rejection', async () => {
+    mock.onPost('/applications/app-1/decision').reply(200, envelope({ ...application, status: 'REJECTED' }));
+    await applicationService.decide('app-1', 'REJECT', 'Eligibility requirements were not met');
+    expect(mock.history.post[0].data).toBe(JSON.stringify({
+      decision: 'REJECT',
+      comment: 'Eligibility requirements were not met',
+      publicRemark: 'Eligibility requirements were not met',
+    }));
+  });
+  it('maps clarification to the backend RETURN decision', async () => {
+    mock.onPost('/applications/app-1/decision').reply(200, envelope({ ...application, status: 'FIELD_PENDING' }));
+    await applicationService.decide('app-1', 'CLARIFICATION', 'Please submit missing evidence');
+    expect(mock.history.post[0].data).toBe(JSON.stringify({
+      decision: 'RETURN',
+      comment: 'Please submit missing evidence',
+    }));
+  });
   it('normalizes validation failures as ApiError', async () => {
     mock.onPost('/applications').reply(400, { success: false, errorCode: 'VALIDATION_FAILED', message: 'Invalid amount', fieldErrors: [{ field: 'requestedAmount', message: 'must be positive' }] });
     await expect(applicationService.create({ beneficiaryId: 'b', schemeId: 's', referenceNo: 'r', requestedAmount: 0 })).rejects.toMatchObject({ errorCode: 'VALIDATION_FAILED', httpStatus: 400 });
