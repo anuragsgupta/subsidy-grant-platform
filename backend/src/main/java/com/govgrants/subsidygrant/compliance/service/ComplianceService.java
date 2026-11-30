@@ -2,6 +2,8 @@ package com.govgrants.subsidygrant.compliance.service;
 
 import com.govgrants.subsidygrant.application.service.ApplicationAccessService;
 import com.govgrants.subsidygrant.application.service.ApplicationWorkflowService;
+import com.govgrants.subsidygrant.audit.service.AuditEntry;
+import com.govgrants.subsidygrant.audit.service.AuditService;
 import com.govgrants.subsidygrant.common.domain.ActorContext;
 import com.govgrants.subsidygrant.common.exception.*;
 import com.govgrants.subsidygrant.compliance.api.FlagResponse;
@@ -55,13 +57,14 @@ public class ComplianceService {
     private final ApplicationWorkflowService workflow;
     private final BudgetService budgetService;
     private final SettingsCacheService settings;
+    private final AuditService auditService;
     private final int reminderDays;
 
     public ComplianceService(ComplianceMilestoneRepository milestoneRepository, ComplianceFlagRepository flagRepository,
                              DisbursementTrancheRepository trancheRepository, ApplicationRepository applicationRepository,
                              StorageService storageService, NotificationService notifications,
                              ApplicationAccessService access, ApplicationWorkflowService workflow,
-                             BudgetService budgetService, SettingsCacheService settings,
+                             BudgetService budgetService, SettingsCacheService settings, AuditService auditService,
                              @Value("${compliance.reminder-days:7}") int reminderDays) {
         this.milestoneRepository = milestoneRepository;
         this.flagRepository = flagRepository;
@@ -73,6 +76,7 @@ public class ComplianceService {
         this.workflow = workflow;
         this.budgetService = budgetService;
         this.settings = settings;
+        this.auditService = auditService;
         this.reminderDays = reminderDays;
     }
 
@@ -104,6 +108,7 @@ public class ComplianceService {
         Application app = m.getApplication();
         access.requireScope(app, actor);
         if (m.getStatus() != SUBMITTED) throw new ConflictException("MILESTONE_NOT_SUBMITTED", "Evidence has not been submitted");
+        ComplianceMilestone.Status from = m.getStatus();
         if (verified) {
             m.setStatus(VERIFIED);
             m.setVerifiedAt(Instant.now());
@@ -116,6 +121,9 @@ public class ComplianceService {
             m.setStatus(REJECTED);
             m.setRejectionReason(reason.trim());
         }
+        auditService.record(new AuditEntry(verified ? "MILESTONE_VERIFIED" : "MILESTONE_REJECTED", "COMPLIANCE_MILESTONE",
+                m.getId().toString(), app.getReferenceNo(), Map.of("status", from.name()),
+                Map.of("status", m.getStatus().name()), verified ? null : reason.trim()), actor);
         var user = app.getBeneficiary().getUser();
         notifications.notifyUser(user == null ? null : user.getId(), "COMPLIANCE_REVIEW",
                 verified ? "Milestone verified" : "Evidence rejected",
@@ -145,9 +153,12 @@ public class ComplianceService {
             if (flagRepository.existsByMilestoneIdAndFlagTypeAndOpenedAtBetween(m.getId(), ComplianceFlag.Type.OVERDUE,
                     start, start.plus(1, ChronoUnit.DAYS))) continue;
             Application app = m.getApplication();
-            flagRepository.save(ComplianceFlag.builder().application(app).milestone(m).flagType(ComplianceFlag.Type.OVERDUE)
+            ComplianceFlag flag = flagRepository.save(ComplianceFlag.builder().application(app).milestone(m).flagType(ComplianceFlag.Type.OVERDUE)
                     .status(ComplianceFlag.Status.OPEN).reason("Compliance milestone is overdue: " + m.getName())
                     .originalDueAt(m.getDueAt()).openedAt(now).build());
+            auditService.recordSystem(new AuditEntry("COMPLIANCE_FLAG_OPENED", "COMPLIANCE_FLAG",
+                    flag == null ? null : String.valueOf(flag.getId()), app.getReferenceNo(), null,
+                    Map.of("status", "OPEN", "type", "OVERDUE", "milestoneId", m.getId().toString()), "Milestone overdue: " + m.getName()));
             opened++;
             notifications.notifyRoleOnce("OVERDUE-" + m.getId() + "-" + start, DISTRICT_OFFICER, app.getRegionId(),
                     "COMPLIANCE_OVERDUE", "Compliance milestone overdue",
@@ -191,14 +202,15 @@ public class ComplianceService {
             milestoneRepository.save(m);
         }
         f.setExtendedDueAt(newDueAt);
-        return close(f, ComplianceFlag.Type.EXTENDED, ComplianceFlag.Status.RESOLVED, remark, actor);
+        return close(f, ComplianceFlag.Type.EXTENDED, ComplianceFlag.Status.RESOLVED, remark, actor,
+                Map.of("extendedDueAt", newDueAt.toString()));
     }
 
     /** Suspension is the flag itself: while a SUSPENDED flag exists no tranche of the application can be released. */
     @Transactional
     public FlagResponse suspend(UUID flagId, String remark, ActorContext actor) {
         ComplianceFlag f = actionable(flagId, remark, actor, false);
-        return close(f, ComplianceFlag.Type.SUSPENDED, ComplianceFlag.Status.SUSPENDED, remark, actor);
+        return close(f, ComplianceFlag.Type.SUSPENDED, ComplianceFlag.Status.SUSPENDED, remark, actor, Map.of());
     }
 
     /** T20: application TERMINATED through the workflow, unpaid tranches cancelled, committed budget released (BR-BUD-7). */
@@ -209,15 +221,18 @@ public class ComplianceService {
         workflow.transition(app, ApplicationStatus.TERMINATED, actor, "TERMINATE", remark.trim(),
                 "Your grant has been terminated due to non-compliance");
         BigDecimal released = BigDecimal.ZERO;
+        int cancelled = 0;
         for (DisbursementTranche t : trancheRepository.findByApplicationIdOrderBySequenceAsc(app.getId())) {
             if (t.getStatus() == DisbursementTranche.Status.PENDING) {
                 t.setStatus(DisbursementTranche.Status.CANCELLED);
                 released = released.add(t.getAmount());
+                cancelled++;
                 trancheRepository.save(t);
             }
         }
         budgetService.release(app.getScheme().getId(), app.getRegionId(), released);
-        return close(f, ComplianceFlag.Type.TERMINATED, ComplianceFlag.Status.TERMINATED, remark, actor);
+        return close(f, ComplianceFlag.Type.TERMINATED, ComplianceFlag.Status.TERMINATED, remark, actor,
+                Map.of("cancelledTranches", cancelled, "releasedBudget", released));
     }
 
     /** The flag must be OPEN, except that a SUSPENDED one may still be extended (allowSuspended). */
@@ -232,12 +247,19 @@ public class ComplianceService {
         return f;
     }
 
-    private FlagResponse close(ComplianceFlag f, ComplianceFlag.Type type, ComplianceFlag.Status status, String remark, ActorContext actor) {
+    private FlagResponse close(ComplianceFlag f, ComplianceFlag.Type type, ComplianceFlag.Status status, String remark,
+                               ActorContext actor, Map<String, Object> extra) {
+        Map<String, Object> oldValue = Map.of("status", f.getStatus().name(), "type", f.getFlagType().name());
         f.setFlagType(type);
         f.setStatus(status);
         f.setActionRemark(remark.trim());
         f.setActionBy(actor.userId());
         f.setResolvedAt(Instant.now());
+        Map<String, Object> newValue = new HashMap<>(extra);
+        newValue.put("status", status.name());
+        newValue.put("type", type.name());
+        auditService.record(new AuditEntry("COMPLIANCE_FLAG_" + type.name(), "COMPLIANCE_FLAG", f.getId().toString(),
+                f.getApplication().getReferenceNo(), oldValue, newValue, remark.trim()), actor);
         var user = f.getApplication().getBeneficiary().getUser();
         notifications.notifyUser(user == null ? null : user.getId(), "COMPLIANCE_ACTION", "Compliance action: " + type,
                 f.getApplication().getReferenceNo() + ": " + remark.trim(), "/portal/compliance");

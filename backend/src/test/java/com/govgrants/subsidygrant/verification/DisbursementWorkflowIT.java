@@ -70,6 +70,17 @@ class DisbursementWorkflowIT extends WorkflowSupport {
         assertThat(appStatus(appId)).isEqualTo("CLOSED");
         assertThat(committed()).isEqualByComparingTo(committedAfterApproval.subtract(new BigDecimal("30001.00")));
 
+        // Every verification decision and disbursement action left an attributed audit entry.
+        assertThat(audited(appId, "APPLICATION_FIELD_REPORT", "FIELD_OFFICER")).isEqualTo(1);
+        assertThat(audited(appId, "APPLICATION_DISTRICT_APPROVE", "DISTRICT_OFFICER")).isEqualTo(1);
+        assertThat(audited(appId, "DISBURSEMENT_SCHEDULED", "DISTRICT_OFFICER")).isEqualTo(1);
+        assertThat(audited(appId, "MILESTONE_VERIFIED", "DISTRICT_OFFICER")).isEqualTo(2);
+        assertThat(audited(appId, "TRANCHE_RELEASED", "FINANCE_APPROVER")).isEqualTo(2);
+        assertThat(audited(appId, "TRANCHE_PAID", "FINANCE_APPROVER")).isEqualTo(2);
+        assertThat(jdbc.queryForObject("""
+                SELECT a.new_value->>'treasuryReference' FROM audit_log a JOIN application p ON p.reference_no = a.reference_no
+                WHERE p.id = ? AND a.action = 'TRANCHE_PAID' ORDER BY a.id LIMIT 1""", String.class, appId)).isEqualTo("TRX-1");
+
         // Analytics: finance sees utilization, nobody but admin sees the pipeline.
         assertThat(getJson(fa, "/api/v1/analytics/utilization").at("/data")).isNotEmpty();
         mvc.perform(get("/api/v1/analytics/pipeline").header("Authorization", "Bearer " + fa)).andExpect(status().isForbidden());
@@ -107,6 +118,18 @@ class DisbursementWorkflowIT extends WorkflowSupport {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM disbursement_tranche WHERE application_id = ? AND status = 'CANCELLED'",
                 Integer.class, appId)).isEqualTo(2);
         assertThat(committed()).isEqualByComparingTo(committedAfterApproval.subtract(new BigDecimal("20000.00")));
+
+        assertThat(audited(appId, "COMPLIANCE_FLAG_OPENED", "SYSTEM")).isEqualTo(2);
+        assertThat(audited(appId, "COMPLIANCE_FLAG_EXTENDED", "DISTRICT_OFFICER")).isEqualTo(1);
+        assertThat(audited(appId, "COMPLIANCE_FLAG_TERMINATED", "DISTRICT_OFFICER")).isEqualTo(1);
+        assertThat(audited(appId, "APPLICATION_TERMINATE", "DISTRICT_OFFICER")).isEqualTo(1);
+    }
+
+    /** audit_log rows for this application's reference number with the given action and actor role. */
+    private int audited(UUID appId, String action, String role) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM audit_log a JOIN application p ON p.reference_no = a.reference_no
+                WHERE p.id = ? AND a.action = ? AND a.actor_role = ?""", Integer.class, appId, action, role);
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────

@@ -2,6 +2,8 @@ package com.govgrants.subsidygrant.compliance.service;
 
 import com.govgrants.subsidygrant.application.service.ApplicationAccessService;
 import com.govgrants.subsidygrant.application.service.ApplicationWorkflowService;
+import com.govgrants.subsidygrant.audit.service.AuditEntry;
+import com.govgrants.subsidygrant.audit.service.AuditService;
 import com.govgrants.subsidygrant.compliance.domain.ComplianceFlag;
 import com.govgrants.subsidygrant.compliance.domain.ComplianceMilestone;
 import com.govgrants.subsidygrant.compliance.repository.ComplianceFlagRepository;
@@ -32,11 +34,12 @@ class ComplianceServiceTest {
     private final ComplianceMilestoneRepository milestones = Mockito.mock(ComplianceMilestoneRepository.class);
     private final ComplianceFlagRepository flags = Mockito.mock(ComplianceFlagRepository.class);
     private final SettingsCacheService settings = Mockito.mock(SettingsCacheService.class);
+    private final AuditService audit = Mockito.mock(AuditService.class);
     private final ComplianceService service = new ComplianceService(milestones, flags,
             Mockito.mock(DisbursementTrancheRepository.class), Mockito.mock(ApplicationRepository.class),
             Mockito.mock(StorageService.class), Mockito.mock(NotificationService.class),
             Mockito.mock(ApplicationAccessService.class), Mockito.mock(ApplicationWorkflowService.class),
-            Mockito.mock(BudgetService.class), settings, 7);
+            Mockito.mock(BudgetService.class), settings, audit, 7);
 
     private ComplianceMilestone milestone(Instant due) {
         Application app = Application.builder().id(UUID.randomUUID()).referenceNo("APP-TEST")
@@ -59,6 +62,9 @@ class ComplianceServiceTest {
         assertThat(first).isEqualTo(1);
         assertThat(second).isZero();
         Mockito.verify(flags, Mockito.times(1)).save(any(ComplianceFlag.class));
+        // One system audit entry per opened flag.
+        Mockito.verify(audit, Mockito.times(1)).recordSystem(Mockito.argThat((AuditEntry e) ->
+                e.action().equals("COMPLIANCE_FLAG_OPENED") && "APP-TEST".equals(e.referenceNo())));
     }
 
     @Test
@@ -67,7 +73,7 @@ class ComplianceServiceTest {
                 Mockito.mock(DisbursementTrancheRepository.class), Mockito.mock(ApplicationRepository.class),
                 Mockito.mock(StorageService.class), Mockito.mock(NotificationService.class),
                 Mockito.mock(ApplicationAccessService.class), Mockito.mock(ApplicationWorkflowService.class),
-                Mockito.mock(BudgetService.class), settings, 3);
+                Mockito.mock(BudgetService.class), settings, audit, 3);
         Instant now = Instant.parse("2026-11-23T02:00:00Z");
         threeDays.sendReminders(now);
         Mockito.verify(milestones).findByStatusInAndDueAtBetween(anyCollection(), Mockito.eq(now),

@@ -40,7 +40,8 @@ public abstract class WorkflowSupport extends BaseIT {
         mvc.perform(post("/api/v1/beneficiaries").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON).content("""
                 {"beneficiaryType":"INDIVIDUAL","fullName":"Ben %s","identityReference":"ID-%s","regionCode":"MP-BPL",
-                 "dateOfBirth":"1990-01-01","annualIncome":120000,"socialCategory":"SC","gender":"FEMALE","isDisabled":false}
+                 "dateOfBirth":"1990-01-01","annualIncome":120000,"socialCategory":"SC","gender":"FEMALE","isDisabled":false,
+                 "landHoldingAcres":2,"houseAreaSqft":800}
                 """.formatted(suffix, suffix))).andExpect(status().isCreated());
         return token;
     }

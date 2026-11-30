@@ -3,6 +3,8 @@ package com.govgrants.subsidygrant.disbursement.service;
 import com.govgrants.subsidygrant.application.domain.ApplicationApprovedEvent;
 import com.govgrants.subsidygrant.application.service.ApplicationAccessService;
 import com.govgrants.subsidygrant.application.service.ApplicationWorkflowService;
+import com.govgrants.subsidygrant.audit.service.AuditEntry;
+import com.govgrants.subsidygrant.audit.service.AuditService;
 import com.govgrants.subsidygrant.common.domain.ActorContext;
 import com.govgrants.subsidygrant.common.exception.*;
 import com.govgrants.subsidygrant.compliance.domain.ComplianceFlag;
@@ -55,13 +57,22 @@ public class DisbursementService {
     private final ApplicationWorkflowService workflow;
     private final BudgetService budgetService;
     private final NotificationService notifications;
+    private final AuditService auditService;
 
     /** Runs inside the approval transaction (BR-BUD-6): a failure here rolls the approval back. */
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     @Transactional
     public void onApplicationApproved(ApplicationApprovedEvent event) {
         Application app = event.application();
-        if (!trancheRepository.existsByApplicationId(app.getId())) generate(app);
+        if (trancheRepository.existsByApplicationId(app.getId())) return;
+        generate(app);
+        List<Map<String, Object>> plan = trancheRepository.findByApplicationIdOrderBySequenceAsc(app.getId()).stream()
+                .map(t -> Map.<String, Object>of("sequence", t.getSequence(), "amount", t.getAmount(), "scheduledAt", t.getScheduledAt().toString()))
+                .toList();
+        AuditEntry entry = new AuditEntry("DISBURSEMENT_SCHEDULED", "APPLICATION", app.getId().toString(), app.getReferenceNo(),
+                null, Map.of("tranches", plan), plan.size() + " tranche(s) scheduled");
+        if (event.actor() != null && event.actor().userId() != null) auditService.record(entry, event.actor());
+        else auditService.recordSystem(entry);
     }
 
     /** One tranche + milestone per template; due dates accumulate (approval + Σ due_days). */
@@ -121,6 +132,7 @@ public class DisbursementService {
         t.setReleasedBy(actor.userId());
         trancheRepository.save(t);
         workflow.note(t.getApplication(), actor, "TRANCHE_RELEASED", "Tranche " + t.getSequence() + " released");
+        auditTranche("TRANCHE_RELEASED", t, DisbursementTranche.Status.PENDING, Map.of("amount", t.getAmount()), actor);
         return toResponse(t);
     }
 
@@ -146,6 +158,8 @@ public class DisbursementService {
         paymentRepository.save(PaymentRecord.builder().tranche(t).application(app).amount(t.getAmount())
                 .treasuryReference(treasuryReference.trim()).paidAt(now).enteredBy(actor.userId()).build());
         budgetService.recordPayment(app.getScheme().getId(), app.getRegionId(), t.getAmount(), t.getAmount());
+        auditTranche("TRANCHE_PAID", t, DisbursementTranche.Status.RELEASED,
+                Map.of("amount", t.getAmount(), "treasuryReference", t.getTreasuryReference()), actor);
         boolean allPaid = trancheRepository.findByApplicationIdOrderBySequenceAsc(app.getId()).stream()
                 .filter(x -> x.getStatus() != DisbursementTranche.Status.CANCELLED)
                 .allMatch(x -> x.getStatus() == DisbursementTranche.Status.PAID);
@@ -175,6 +189,16 @@ public class DisbursementService {
         List<Long> scope = access.listScope(actor);
         return trancheRepository.findScoped(statuses == null || statuses.isEmpty() ? EnumSet.allOf(DisbursementTranche.Status.class) : statuses,
                 scope == null, scope == null ? List.of(-1L) : scope).stream().map(this::toResponse).toList();
+    }
+
+    /** Tranche status change in audit_log: old/new status plus a few non-PII fields. */
+    private void auditTranche(String action, DisbursementTranche t, DisbursementTranche.Status from,
+                              Map<String, Object> extra, ActorContext actor) {
+        Map<String, Object> newValue = new HashMap<>(extra);
+        newValue.put("status", t.getStatus().name());
+        newValue.put("sequence", t.getSequence());
+        auditService.record(new AuditEntry(action, "DISBURSEMENT_TRANCHE", t.getId().toString(),
+                t.getApplication().getReferenceNo(), Map.of("status", from.name()), newValue, null), actor);
     }
 
     /** First BR-DSB-2 rule that fails, or null when the tranche may be released. */
