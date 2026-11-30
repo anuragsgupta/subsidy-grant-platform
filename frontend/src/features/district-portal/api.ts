@@ -11,13 +11,15 @@ export type { Milestone, MilestoneStatus };
 export * from '../field-portal/api';
 
 export type DistrictLevel = 'DISTRICT' | 'SECOND_DISTRICT';
+/** FINANCE reuses the district decision form (approve/reject only). */
+export type DecisionLevel = DistrictLevel | 'FINANCE';
 export type Decision = 'APPROVE' | 'REJECT' | 'RETURN';
 export type DRow = AppSummary & { riskTier: string | null };
 export type DDetail = AppDetail & { riskTier: string | null };
 export interface CriterionResult { id: string; criterionId: string; passed: boolean; pointsAwarded: number; beneficiaryValue: string | null }
 export interface Criterion { id: string; attribute: string; operator: string; threshold: string; weight: number; mandatory: boolean; description: string | null }
 export interface SchemeInfo { id: string; minGrantAmount: number | null; maxGrantAmount: number | null }
-export interface DecisionRequest { level: DistrictLevel; decision: Decision; comment?: string; publicRemark?: string; approvedAmount?: number }
+export interface DecisionRequest { level: DecisionLevel; decision: Decision; comment?: string; publicRemark?: string; approvedAmount?: number }
 
 export const districtApi = {
   ...fieldApi,
@@ -47,9 +49,9 @@ export const levelOf = (a: { currentLevel: string | null; status: string }): Dis
 export interface DecisionDraft { decision: Decision | ''; comment: string; publicRemark: string; approvedAmount: string }
 
 /** Client-side mirror of the server rules; the server stays authoritative. Returns field -> message. */
-export function validateDecision(d: DecisionDraft, ctx: { level: DistrictLevel; min: number | null; ceiling: number }): Record<string, string> {
+export function validateDecision(d: DecisionDraft, ctx: { level: DecisionLevel; min: number | null; ceiling: number }): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!d.decision) { e.decision = 'Choose Approve, Reject or Return.'; return e; }
+  if (!d.decision) { e.decision = ctx.level === 'FINANCE' ? 'Choose Approve or Reject.' : 'Choose Approve, Reject or Return.'; return e; }
   const c = d.comment.trim().length;
   if (c > 2000) e.comment = 'Comment must be at most 2000 characters.';
   else if (d.decision !== 'APPROVE' && c < 10) e.comment = 'Comment must be at least 10 characters.';
@@ -66,7 +68,7 @@ export function validateDecision(d: DecisionDraft, ctx: { level: DistrictLevel; 
 }
 
 /** approvedAmount is sent only for a DISTRICT-level approve. */
-export function buildDecision(d: DecisionDraft, level: DistrictLevel): DecisionRequest {
+export function buildDecision(d: DecisionDraft, level: DecisionLevel): DecisionRequest {
   const req: DecisionRequest = { level, decision: d.decision as Decision };
   if (d.comment.trim()) req.comment = d.comment.trim();
   if (d.publicRemark.trim()) req.publicRemark = d.publicRemark.trim();

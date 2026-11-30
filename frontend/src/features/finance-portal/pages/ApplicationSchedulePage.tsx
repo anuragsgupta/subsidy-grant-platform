@@ -6,10 +6,13 @@ import { QueryState } from '../../../components/states/QueryState';
 import { financeApi, fmtDate, formatINR, label, openDueDays, trancheSummary } from '../api';
 import { Bar, Heading, Pill, Section, Stat, TD, TH } from '../../beneficiary-portal/ui';
 import { DuePill, statusTone } from '../ui';
+import { DecisionPanel } from '../../district-portal/DecisionPanel';
 
 export default function ApplicationSchedulePage() {
   const { id = '' } = useParams();
   const q = useQuery({ queryKey: ['fin', 'schedule', id], queryFn: () => financeApi.schedule(id), enabled: !!id });
+  const app = useQuery({ queryKey: ['fin', 'app', id], queryFn: () => financeApi.application(id), enabled: !!id });
+  const a = app.data;
   const rows = [...(q.data ?? [])].sort((a, b) => a.sequence - b.sequence);
   const first = rows[0];
   const s = trancheSummary(rows);
@@ -17,9 +20,15 @@ export default function ApplicationSchedulePage() {
   const now = new Date();
   return (
     <>
-      <Heading eyebrow="Disbursement schedule" title={first ? first.referenceNo : 'Disbursement schedule'}
-        hint={first ? `${first.beneficiaryName} · ${first.schemeName}` : undefined}
+      <Heading eyebrow="Disbursement schedule" title={first?.referenceNo ?? a?.referenceNo ?? 'Disbursement schedule'}
+        hint={first ? `${first.beneficiaryName} · ${first.schemeName}` : a ? `${a.beneficiaryFullName} · ${a.schemeName} · ${label(a.status)}` : undefined}
         action={<Button asChild size="sm" variant="outline"><Link to="/finance/disbursements"><ArrowLeft size={14} aria-hidden="true" />Back to disbursements</Link></Button>} />
+      {a?.availableActions.includes('DECIDE') && (
+        <div className="mb-6 max-w-xl">
+          <p className="mb-3 text-sm text-text-secondary">Requested {formatINR(a.requestedAmount)} · district-approved {formatINR(a.approvedAmount)}</p>
+          <DecisionPanel key={a.status} applicationId={a.id} level="FINANCE" riskTier={null} min={null} ceiling={Number(a.approvedAmount ?? a.requestedAmount)} />
+        </div>
+      )}
       <QueryState isLoading={q.isLoading} isError={q.isError} error={q.error} isEmpty={!rows.length}
         emptyMessage="This application has no disbursement schedule yet." onRetry={() => void q.refetch()}>
         <div className="space-y-6">

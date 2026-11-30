@@ -6,7 +6,7 @@ import { Card } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
 import { cn } from '../../lib/utils';
 import { districtApi, buildDecision, validateDecision, inr } from './api';
-import type { Decision, DecisionDraft, DistrictLevel } from './api';
+import type { Decision, DecisionDraft, DecisionLevel } from './api';
 import { errMsg } from './ui';
 
 const OPTIONS: { value: Decision; text: string }[] = [
@@ -22,20 +22,21 @@ const TONE: Record<Decision, string> = {
   RETURN: 'border-amber-300 bg-amber-50 text-amber-900',
 };
 
-const approveHint = (level: DistrictLevel, tier: string | null) =>
-  level === 'SECOND_DISTRICT' ? 'Second-level approval; the system decides the next step.'
+const approveHint = (level: DecisionLevel, tier: string | null) =>
+  level === 'FINANCE' ? 'Final approval: the disbursement schedule is created, or the application goes on budget hold if funds are short.'
+    : level === 'SECOND_DISTRICT' ? 'Second-level approval; the system decides the next step.'
     : tier === 'HIGH' ? 'High risk: approving sends the application to second district review.'
       : tier === 'MEDIUM' ? 'Medium risk: approving forwards the application to finance (or a budget hold if funds are short).'
         : tier === 'LOW' ? 'Low risk: approving can approve the application outright.'
           : 'The system decides the next step from the risk tier.';
 
-interface Props { applicationId: string; level: DistrictLevel; riskTier: string | null; min: number | null; ceiling: number }
+interface Props { applicationId: string; level: DecisionLevel; riskTier: string | null; min: number | null; ceiling: number }
 
 export function DecisionPanel({ applicationId, level, riskTier, min, ceiling }: Props) {
   const client = useQueryClient();
   const [d, setD] = useState<DecisionDraft>({ decision: '', comment: '', publicRemark: '', approvedAmount: String(ceiling) });
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const m = useMutation({ mutationFn: () => districtApi.decide(applicationId, buildDecision(d, level)), onSuccess: () => client.invalidateQueries({ queryKey: ['fp'] }) });
+  const m = useMutation({ mutationFn: () => districtApi.decide(applicationId, buildDecision(d, level)), onSuccess: () => client.invalidateQueries() });
   const set = (k: keyof DecisionDraft, v: string) => setD((p) => ({ ...p, [k]: v }));
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,7 +51,7 @@ export function DecisionPanel({ applicationId, level, riskTier, min, ceiling }: 
       <div className="flex items-center gap-3 border-b border-gov-border bg-primary-navy px-5 py-4 text-white">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><Gavel size={16} aria-hidden="true" /></span>
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/60">{level === 'DISTRICT' ? 'District review' : 'Second district review'}</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/60">{level === 'DISTRICT' ? 'District review' : level === 'FINANCE' ? 'Finance review' : 'Second district review'}</p>
           <h2 className="text-sm font-semibold">Your decision</h2>
         </div>
       </div>
@@ -58,14 +59,14 @@ export function DecisionPanel({ applicationId, level, riskTier, min, ceiling }: 
         <fieldset>
           <legend className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">Decision</legend>
           <div className="space-y-2">
-            {OPTIONS.map((o) => (
+            {OPTIONS.filter((o) => level !== 'FINANCE' || o.value !== 'RETURN').map((o) => (
               <label key={o.value} className={cn('flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 font-medium transition-colors',
                 d.decision === o.value ? TONE[o.value] : 'border-gov-border hover:bg-slate-50')}>
                 <input type="radio" name="decision" value={o.value} className="accent-gov-blue" checked={d.decision === o.value} onChange={() => set('decision', o.value)} />{o.text}
               </label>))}
           </div>
           {err('decision')}
-          {d.decision === 'APPROVE' && <p className="mt-2 rounded-md bg-slate-50 p-2 text-xs text-text-secondary">{approveHint(level, riskTier)} There is no separate forward-to-finance step; forwarding happens on approval.</p>}
+          {d.decision === 'APPROVE' && <p className="mt-2 rounded-md bg-slate-50 p-2 text-xs text-text-secondary">{approveHint(level, riskTier)}{level !== 'FINANCE' && ' There is no separate forward-to-finance step; forwarding happens on approval.'}</p>}
           {d.decision === 'RETURN' && <p className="mt-2 rounded-md bg-slate-50 p-2 text-xs text-text-secondary">The application goes back to the field officer (field pending).</p>}
         </fieldset>
         {d.decision === 'APPROVE' && level === 'DISTRICT' && (

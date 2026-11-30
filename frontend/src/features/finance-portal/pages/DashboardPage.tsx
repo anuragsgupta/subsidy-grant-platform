@@ -16,6 +16,7 @@ const queueTag = (t: Tranche) =>
 export default function DashboardPage() {
   const regional = useQuery({ queryKey: ['fin', 'analytics', 'regional', '', ''], queryFn: () => financeApi.regional() });
   const tranches = useQuery({ queryKey: ['fin', 'tranches', 'all'], queryFn: () => financeApi.tranches(ALL_STATUSES) });
+  const approvals = useQuery({ queryKey: ['fin', 'queue'], queryFn: () => financeApi.queue() });
   const rows = regional.data ?? [];
   const budget = totals(rows);
   const usedPct = budget.allocated ? ((budget.committed + budget.disbursed) / budget.allocated) * 100 : 0;
@@ -53,6 +54,23 @@ export default function DashboardPage() {
           </Section>
         </div>
       </QueryState>
+
+      <Section className="mt-6" title="Awaiting finance approval" description={`${approvals.data?.totalElements ?? 0} application(s) forwarded by district`} bodyClassName="overflow-x-auto p-0">
+        <QueryState isLoading={approvals.isLoading} isError={approvals.isError} error={approvals.error} isEmpty={!approvals.data?.content.length}
+          emptyMessage="No applications are awaiting finance approval." skeletonRows={3} onRetry={() => void approvals.refetch()}>
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50"><tr><th className={TH}>Reference</th><th className={TH}>Beneficiary</th><th className={TH}>Pending since</th><th className={`${TH} text-right`}>Approved amount</th><th className={TH}></th></tr></thead>
+            <tbody className="divide-y divide-gov-border">{(approvals.data?.content ?? []).map((a) => (
+              <tr key={a.id} className="hover:bg-slate-50">
+                <td className={TD}><Link className="font-medium text-gov-blue hover:underline" to={`/finance/applications/${a.id}`}>{a.referenceNo}</Link></td>
+                <td className={TD}><span className="block">{a.beneficiaryFullName}</span><span className="text-xs text-text-secondary">{a.schemeName}</span></td>
+                <td className={`${TD} tabular-nums text-text-secondary`}>{fmtDate(a.pendingSince)}</td>
+                <td className={`${TD} text-right tabular-nums`}>{formatINR(a.approvedAmount ?? a.requestedAmount)}</td>
+                <td className={TD}><Button asChild size="sm"><Link to={`/finance/applications/${a.id}`}>Review</Link></Button></td>
+              </tr>))}</tbody>
+          </table>
+        </QueryState>
+      </Section>
 
       <Section className="mt-6" title="Action queue" description={`${queue.length} open tranches · ${overdue} overdue`} bodyClassName="overflow-x-auto p-0"
         action={<Button asChild size="sm" variant="outline"><Link to="/finance/disbursements">All disbursements</Link></Button>}>
