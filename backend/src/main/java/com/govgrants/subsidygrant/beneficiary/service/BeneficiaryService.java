@@ -7,11 +7,13 @@ import com.govgrants.subsidygrant.beneficiary.api.UpdateBeneficiaryRequest;
 import com.govgrants.subsidygrant.beneficiary.mapper.BeneficiaryMapper;
 import com.govgrants.subsidygrant.auth.domain.AppUser;
 import com.govgrants.subsidygrant.auth.repository.AppUserRepository;
+import com.govgrants.subsidygrant.common.exception.BadRequestException;
 import com.govgrants.subsidygrant.common.exception.DuplicateResourceException;
 import com.govgrants.subsidygrant.common.exception.ResourceNotFoundException;
 import com.govgrants.subsidygrant.entity.Beneficiary;
 import com.govgrants.subsidygrant.enums.BeneficiaryType;
 import com.govgrants.subsidygrant.repository.BeneficiaryRepository;
+import com.govgrants.subsidygrant.user.repository.RegionRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -26,13 +28,24 @@ public class BeneficiaryService {
     private final BeneficiaryRepository beneficiaryRepository;
     private final AppUserRepository appUserRepository;
     private final BeneficiaryMapper beneficiaryMapper;
+    private final RegionRepository regionRepository;
 
     public BeneficiaryService(BeneficiaryRepository beneficiaryRepository,
                                AppUserRepository appUserRepository,
-                               BeneficiaryMapper beneficiaryMapper) {
+                               BeneficiaryMapper beneficiaryMapper,
+                               RegionRepository regionRepository) {
         this.beneficiaryRepository = beneficiaryRepository;
         this.appUserRepository = appUserRepository;
         this.beneficiaryMapper = beneficiaryMapper;
+        this.regionRepository = regionRepository;
+    }
+
+    /** Region code must match a region exactly, or applications never route to a field officer. */
+    private String regionCode(String code) {
+        if (code == null || code.isBlank()) return null;
+        String c = code.trim().toUpperCase();
+        if (regionRepository.findByCode(c).isEmpty()) throw new BadRequestException("INVALID_REGION", "Unknown region code: " + code);
+        return c;
     }
 
     public BeneficiaryResponse registerBeneficiary(CreateBeneficiaryRequest request) {
@@ -54,7 +67,7 @@ public class BeneficiaryService {
         beneficiary.setEmail(request.getEmail());
         beneficiary.setPhone(request.getPhone());
         beneficiary.setAddress(request.getAddress());
-        beneficiary.setRegionCode(request.getRegionCode());
+        beneficiary.setRegionCode(regionCode(request.getRegionCode()));
         beneficiary.setDateOfBirth(request.getDateOfBirth());
         beneficiary.setAnnualIncome(request.getAnnualIncome());
         beneficiary.setLandHoldingAcres(request.getLandHoldingAcres());
@@ -120,7 +133,7 @@ public class BeneficiaryService {
         beneficiary.setEmail(request.getEmail());
         beneficiary.setPhone(request.getPhone());
         beneficiary.setAddress(request.getAddress());
-        beneficiary.setRegionCode(request.getRegionCode());
+        beneficiary.setRegionCode(regionCode(request.getRegionCode()));
         beneficiary.setDateOfBirth(request.getDateOfBirth());
         beneficiary.setAnnualIncome(request.getAnnualIncome());
         beneficiary.setLandHoldingAcres(request.getLandHoldingAcres());

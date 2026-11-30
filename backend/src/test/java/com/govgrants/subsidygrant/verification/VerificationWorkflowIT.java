@@ -33,6 +33,15 @@ class VerificationWorkflowIT extends WorkflowSupport {
     }
 
     @Test
+    void unknownRegionCodeIsRejectedSoApplicationsCanRoute() throws Exception {
+        String admin = login("admin", "Officer123");
+        mvc.perform(post("/api/v1/beneficiaries").header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                {"beneficiaryType":"INDIVIDUAL","fullName":"Bad Region","identityReference":"ID-badregion-%s","regionCode":"Bhopal"}
+                """.formatted(System.nanoTime()))).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void highRiskApplicationNeedsSecondDistrictOfficerThenFinance() throws Exception {
         String ben = newBeneficiary("high");
         UUID appId = submit(ben, "40000.00");
