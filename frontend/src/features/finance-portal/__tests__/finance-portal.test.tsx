@@ -28,9 +28,9 @@ vi.mock('../api', async (orig) => {
     financeApi: {
       ...actual.financeApi,
       regional: vi.fn(() => Promise.resolve(REGIONS)),
-      tranches: vi.fn(([s]: string[]) => Promise.resolve(s === 'RELEASED'
-        ? [tranche('r1', 'RELEASED', false)]
-        : [tranche('p1', 'PENDING', true), tranche('p2', 'PENDING', false, 'Milestone 1 not verified')])),
+      tranches: vi.fn((ss: string[]) => Promise.resolve(
+        [tranche('p1', 'PENDING', true), tranche('p2', 'PENDING', false, 'Milestone 1 not verified'), tranche('r1', 'RELEASED', false)]
+          .filter((t) => ss.includes(t.status)))),
       release: vi.fn(() => Promise.resolve({})),
       confirmPayment: vi.fn(() => Promise.resolve({})),
       schemes: vi.fn(() => Promise.resolve([{ id: 's1', name: 'Housing' }])),
@@ -41,7 +41,8 @@ vi.mock('../api', async (orig) => {
 });
 
 import { ProtectedRoute } from '../../../routes/ProtectedRoute';
-import { financeApi, formatINR } from '../api';
+import { daysUntil, financeApi, formatINR, matchesTranche, trancheSummary } from '../api';
+import type { Tranche } from '../api';
 import DashboardPage from '../pages/DashboardPage';
 import DisbursementsPage from '../pages/DisbursementsPage';
 import RegionalAnalyticsPage from '../pages/RegionalAnalyticsPage';
@@ -102,7 +103,7 @@ describe('finance DisbursementsPage', () => {
 
   it('payment confirmation cannot submit an empty or whitespace treasury reference', async () => {
     renderWithProviders(<DisbursementsPage />);
-    fireEvent.click(await screen.findByRole('tab', { name: 'Released' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Released 1' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm payment' }));
     const dialog = await screen.findByRole('dialog');
     const submit = within(dialog).getByRole('button', { name: 'Confirm payment' });
@@ -114,6 +115,42 @@ describe('finance DisbursementsPage', () => {
     fireEvent.change(within(dialog).getByLabelText('Treasury reference'), { target: { value: ' TRY-42 ' } });
     fireEvent.click(submit);
     await waitFor(() => expect(financeApi.confirmPayment).toHaveBeenCalledWith('r1', 'TRY-42'));
+  });
+});
+
+describe('finance derived metadata', () => {
+  const t = (over: Partial<Tranche>) => ({ ...tranche('x', 'PENDING', false), ...over }) as Tranche;
+  it('trancheSummary: scheduled/paid/remaining skip cancelled; next due is the earliest unpaid', () => {
+    const s = trancheSummary([
+      t({ id: 'a', sequence: 1, amount: 10_000, status: 'PAID', dueAt: '2029-01-01' }),
+      t({ id: 'b', sequence: 2, amount: 20_000, status: 'RELEASED', dueAt: '2030-06-01' }),
+      t({ id: 'c', sequence: 3, amount: 30_000, status: 'PENDING', dueAt: '2030-03-01' }),
+      t({ id: 'd', sequence: 4, amount: 99_000, status: 'CANCELLED', dueAt: '2028-01-01' }),
+    ]);
+    expect(s).toMatchObject({ scheduled: 60_000, paid: 10_000, remaining: 50_000, paidCount: 1, count: 3 });
+    expect(s.nextDue?.id).toBe('c');
+  });
+  it('daysUntil counts calendar days, negative when overdue', () => {
+    const now = new Date(2030, 0, 10, 18);
+    expect(daysUntil(new Date(2030, 0, 12, 1).toISOString(), now)).toBe(2);
+    expect(daysUntil(new Date(2030, 0, 7).toISOString(), now)).toBe(-3);
+    expect(daysUntil(null, now)).toBeNull();
+  });
+  it('matchesTranche searches reference, beneficiary, scheme and treasury ref', () => {
+    const row = t({ treasuryReference: 'TRY-77' });
+    expect(matchesTranche(row, 'try-77')).toBe(true);
+    expect(matchesTranche(row, ' ben X ')).toBe(true);
+    expect(matchesTranche(row, 'farm')).toBe(false);
+  });
+  it('status filter shows per-status counts and narrows the table; search narrows further', async () => {
+    renderWithProviders(<DisbursementsPage />);
+    expect(await screen.findByText('REF-p1')).toBeInTheDocument();
+    expect(screen.queryByText('REF-r1')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All 3' }));
+    expect(screen.getByText('REF-r1')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search tranches'), { target: { value: 'Ben p2' } });
+    expect(screen.queryByText('REF-p1')).not.toBeInTheDocument();
+    expect(screen.getByText('REF-p2')).toBeInTheDocument();
   });
 });
 

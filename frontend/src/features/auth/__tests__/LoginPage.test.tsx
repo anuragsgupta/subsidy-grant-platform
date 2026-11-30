@@ -39,8 +39,10 @@ describe('LoginPage', () => {
 
   it('renders username and password fields', () => {
     renderLogin();
+    expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/username/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/^Password/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /create an account/i })).toHaveAttribute('href', '/register');
   });
 
   it('blocks submit when fields are empty and shows validation errors', async () => {

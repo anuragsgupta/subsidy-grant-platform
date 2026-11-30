@@ -1,80 +1,77 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Banknote, CalendarClock, CheckCircle2, Landmark } from 'lucide-react';
+import { Button } from '../../../components/ui/button';
 import { QueryState } from '../../../components/states/QueryState';
-import { financeApi, fmtDate, formatINR, totals } from '../api';
+import { ALL_STATUSES, financeApi, fmtDate, formatINR, openDueDays, totals } from '../api';
 import type { Tranche } from '../api';
-import { Heading, Panel } from '../ui';
+import { Bar, Heading, Pill, Section, Stat, TD, TH } from '../../beneficiary-portal/ui';
+import { DuePill } from '../ui';
+import { BudgetChart } from '../charts';
 
-const WEEK_MS = 7 * 86_400_000;
-
-function TrancheList({ title, rows, empty, q }: { title: string; rows: Tranche[]; empty: string; q: { isLoading: boolean; isError: boolean; error: unknown; refetch: () => unknown } }) {
-  return (
-    <Panel>
-      <h2 className="font-semibold">{title}</h2>
-      <QueryState isLoading={q.isLoading} isError={q.isError} error={q.error} isEmpty={!rows.length} emptyMessage={empty} skeletonRows={3} onRetry={() => void q.refetch()}>
-        <ul className="mt-3 divide-y text-sm">
-          {rows.slice(0, 8).map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <Link className="font-medium text-blue-700 hover:underline" to={`/finance/applications/${t.applicationId}`}>{t.referenceNo}</Link>
-              <span className="min-w-0 flex-1 truncate">{t.beneficiaryName} · Tranche {t.sequence}</span>
-              <span className="text-text-secondary">Due {fmtDate(t.dueAt)}</span>
-              <span className="tabular-nums font-medium">{formatINR(t.amount)}</span>
-            </li>
-          ))}
-        </ul>
-      </QueryState>
-    </Panel>
-  );
-}
+const sum = (rows: Tranche[]) => rows.reduce((s, t) => s + Number(t.amount), 0);
+const queueTag = (t: Tranche) =>
+  t.status === 'RELEASED' ? <Pill tone="blue">Awaiting payment</Pill> : t.releasable ? <Pill tone="green">Ready to release</Pill> : <Pill tone="amber">Blocked</Pill>;
 
 export default function DashboardPage() {
   const regional = useQuery({ queryKey: ['fin', 'analytics', 'regional', '', ''], queryFn: () => financeApi.regional() });
-  const pending = useQuery({ queryKey: ['fin', 'tranches', 'PENDING'], queryFn: () => financeApi.tranches(['PENDING']) });
+  const tranches = useQuery({ queryKey: ['fin', 'tranches', 'all'], queryFn: () => financeApi.tranches(ALL_STATUSES) });
   const rows = regional.data ?? [];
-  const sum = totals(rows);
-  const chart = rows.map((r) => ({ name: r.regionName, Disbursed: Number(r.disbursed), Remaining: Number(r.remaining) }));
-  const now = Date.now();
-  const all = pending.data ?? [];
-  const ready = all.filter((t) => t.releasable);
-  const dueSoon = all
-    .filter((t) => t.dueAt && new Date(t.dueAt).getTime() >= now && new Date(t.dueAt).getTime() <= now + WEEK_MS)
-    .sort((a, b) => (a.dueAt ?? '').localeCompare(b.dueAt ?? ''));
-  const kpis: [string, number][] = [['Allocated', sum.allocated], ['Committed', sum.committed], ['Disbursed', sum.disbursed], ['Remaining', sum.remaining]];
+  const budget = totals(rows);
+  const usedPct = budget.allocated ? ((budget.committed + budget.disbursed) / budget.allocated) * 100 : 0;
+
+  const all = tranches.data ?? [];
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const pending = all.filter((t) => t.status === 'PENDING');
+  const released = all.filter((t) => t.status === 'RELEASED');
+  const paid = all.filter((t) => t.status === 'PAID');
+  const releasedThisMonth = all.filter((t) => (t.status === 'RELEASED' || t.status === 'PAID') && t.releasedAt?.startsWith(month));
+  const ready = pending.filter((t) => t.releasable);
+  // Action queue: every open tranche, soonest due first (undated last).
+  const queue = [...pending, ...released].sort((a, b) => (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999'));
+  const overdue = queue.filter((t) => (openDueDays(t, now) ?? 0) < 0).length;
+  const tv = (v: number) => (tranches.isLoading ? '—' : tranches.isError ? 'n/a' : formatINR(v));
+
   return (
     <>
-      <Heading title="Dashboard" hint="Budget position across your regions and tranches awaiting action." />
+      <Heading eyebrow="Finance" title="Dashboard" hint="Budget position across your regions and tranches awaiting action." />
       <QueryState isLoading={regional.isLoading} isError={regional.isError} error={regional.error} isEmpty={!rows.length}
         emptyMessage="No regional budgets have been allocated yet." onRetry={() => void regional.refetch()}>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {kpis.map(([title, value]) => (
-            <Panel key={title}>
-              <h2 className="text-sm font-medium text-text-secondary">{title}</h2>
-              <p className="mt-2 text-2xl font-bold tabular-nums" data-testid={`kpi-${title}`}>{formatINR(value)}</p>
-            </Panel>
-          ))}
-        </div>
-        <Panel className="mt-6">
-          <h2 className="mb-3 font-semibold">Disbursed vs remaining by region</h2>
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chart} margin={{ left: 16 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                <YAxis tickFormatter={(v: number) => formatINR(v)} tick={{ fontSize: 11 }} width={90} />
-                <Tooltip formatter={(v) => formatINR(Number(v))} />
-                <Legend />
-                <Bar dataKey="Disbursed" stackId="a" fill="#1d4ed8" />
-                <Bar dataKey="Remaining" stackId="a" fill="#cbd5e1" />
-              </BarChart>
-            </ResponsiveContainer>
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Stat icon={Landmark} label="Budget allocated" value={<span data-testid="kpi-Allocated">{formatINR(budget.allocated)}</span>}
+              hint={<><Bar pct={usedPct} /><p className="mt-1.5">{Math.round(usedPct)}% used · <span data-testid="kpi-Remaining" className="tabular-nums">{formatINR(budget.remaining)}</span> remaining</p></>} />
+            <Stat icon={Banknote} label="Released this month" value={tv(sum(releasedThisMonth))} hint={`${releasedThisMonth.length} tranche${releasedThisMonth.length === 1 ? '' : 's'}`} />
+            <Stat icon={CalendarClock} label="Pending release" value={tv(sum(pending))} hint={`${ready.length} ready · ${pending.length - ready.length} blocked`} />
+            <Stat icon={CheckCircle2} label="Paid to date" value={tv(sum(paid))} hint={`${released.length} awaiting payment confirmation`} />
           </div>
-        </Panel>
+
+          <Section title="Disbursed vs remaining by region"
+            description={<>Disbursed <span data-testid="kpi-Disbursed" className="tabular-nums">{formatINR(budget.disbursed)}</span> · committed <span data-testid="kpi-Committed" className="tabular-nums">{formatINR(budget.committed)}</span> of {formatINR(budget.allocated)}</>}>
+            <BudgetChart rows={rows} />
+          </Section>
+        </div>
       </QueryState>
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <TrancheList title="Ready to release" rows={ready} empty="No pending tranches are ready to release." q={pending} />
-        <TrancheList title="Due in the next 7 days" rows={dueSoon} empty="No pending tranches fall due in the next 7 days." q={pending} />
-      </div>
+
+      <Section className="mt-6" title="Action queue" description={`${queue.length} open tranches · ${overdue} overdue`} bodyClassName="overflow-x-auto p-0"
+        action={<Button asChild size="sm" variant="outline"><Link to="/finance/disbursements">All disbursements</Link></Button>}>
+        <QueryState isLoading={tranches.isLoading} isError={tranches.isError} error={tranches.error} isEmpty={!queue.length}
+          emptyMessage="No tranches are due or awaiting release." skeletonRows={3} onRetry={() => void tranches.refetch()}>
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50"><tr><th className={TH}>Reference</th><th className={TH}>Beneficiary</th><th className={TH}>Tranche</th><th className={TH}>Due</th><th className={`${TH} text-right`}>Amount</th><th className={TH}>Next action</th></tr></thead>
+            <tbody className="divide-y divide-gov-border">{queue.slice(0, 8).map((t) => (
+              <tr key={t.id} className="hover:bg-slate-50">
+                <td className={TD}><Link className="font-medium text-gov-blue hover:underline" to={`/finance/applications/${t.applicationId}`}>{t.referenceNo}</Link></td>
+                <td className={TD}><span className="block">{t.beneficiaryName}</span><span className="text-xs text-text-secondary">{t.schemeName}</span></td>
+                <td className={`${TD} tabular-nums`}>#{t.sequence}</td>
+                <td className={TD}><div className="flex items-center gap-2"><span className="tabular-nums text-text-secondary">{fmtDate(t.dueAt)}</span><DuePill days={openDueDays(t, now)} /></div></td>
+                <td className={`${TD} text-right tabular-nums`}>{formatINR(t.amount)}</td>
+                <td className={TD}>{queueTag(t)}{t.status === 'PENDING' && !t.releasable && t.blockedReason && <span className="mt-1 block max-w-56 text-xs text-text-secondary">{t.blockedReason}</span>}</td>
+              </tr>))}</tbody>
+          </table>
+        </QueryState>
+      </Section>
     </>
   );
 }

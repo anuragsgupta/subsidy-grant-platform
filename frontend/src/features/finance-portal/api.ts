@@ -43,3 +43,30 @@ export const totals = (rows: RegionalRow[]) =>
     allocated: t.allocated + Number(r.allocated), committed: t.committed + Number(r.committed),
     disbursed: t.disbursed + Number(r.disbursed), remaining: t.remaining + Number(r.remaining),
   }), { allocated: 0, committed: 0, disbursed: 0, remaining: 0 });
+
+export const ALL_STATUSES: TrancheStatus[] = ['PENDING', 'RELEASED', 'PAID', 'CANCELLED'];
+export const inrCompact = (n: number) => `₹${new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 }).format(n)}`;
+
+const DAY_MS = 86_400_000;
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+/** Whole calendar days from `now` to `iso` (negative = overdue); null when there is no date. */
+export const daysUntil = (iso: string | null, now = new Date()) =>
+  iso ? Math.round((startOfDay(new Date(iso)) - startOfDay(now)) / DAY_MS) : null;
+/** Days to due for tranches still open (PENDING/RELEASED); null once paid or cancelled. */
+export const openDueDays = (t: Tranche, now = new Date()) => (t.status === 'PENDING' || t.status === 'RELEASED' ? daysUntil(t.dueAt, now) : null);
+
+/** Scheduled / paid / remaining / next due over one application's tranches (cancelled tranches excluded). */
+export function trancheSummary(rows: Tranche[]) {
+  const live = rows.filter((t) => t.status !== 'CANCELLED');
+  const scheduled = live.reduce((s, t) => s + Number(t.amount), 0);
+  const paidRows = live.filter((t) => t.status === 'PAID');
+  const paid = paidRows.reduce((s, t) => s + Number(t.amount), 0);
+  const nextDue = live.filter((t) => t.status !== 'PAID' && t.dueAt).sort((a, b) => (a.dueAt ?? '').localeCompare(b.dueAt ?? ''))[0] ?? null;
+  return { scheduled, paid, remaining: scheduled - paid, nextDue, paidCount: paidRows.length, count: live.length };
+}
+
+/** Free-text match on reference, beneficiary, scheme and treasury reference. */
+export const matchesTranche = (t: Tranche, term: string) => {
+  const needle = term.trim().toLowerCase();
+  return !needle || `${t.referenceNo} ${t.beneficiaryName} ${t.schemeName} ${t.treasuryReference ?? ''}`.toLowerCase().includes(needle);
+};

@@ -5,6 +5,7 @@ import { BeneficiaryLayout } from '../features/beneficiary-portal/BeneficiaryLay
 import { FieldLayout } from '../features/field-portal/FieldLayout';
 import { DistrictLayout } from '../features/district-portal/DistrictLayout';
 import { FinanceLayout } from '../features/finance-portal/FinanceLayout';
+import { AdminLayout } from '../features/admin-portal/AdminLayout';
 import { AppShell } from '../components/layout/AppShell';
 import { ProtectedRoute } from '../routes/ProtectedRoute';
 import { useAuth } from '../contexts/AuthContext';
@@ -126,6 +127,35 @@ export const router = createBrowserRouter([
     ],
   },
 
+  // Admin portal: own layout + sidebar, ADMIN only. Legacy pages mounted where the portal has no replacement yet.
+  {
+    path: '/admin',
+    element: <ProtectedRoute allowedRoles={['ADMIN']} />,
+    children: [
+      {
+        element: <AdminLayout />,
+        children: [
+          { index: true, element: <Navigate to="/admin/dashboard" replace /> },
+          { path: 'dashboard', element: lazyPage(() => import('../features/admin-portal/pages/DashboardPage')) },
+          { path: 'schemes', element: lazyPage(() => import('../features/admin-portal/pages/SchemesPage').then((m) => ({ default: m.SchemeListPage }))) },
+          { path: 'schemes/:id', element: lazyPage(() => import('../features/admin-portal/pages/SchemesPage').then((m) => ({ default: m.SchemeDetailPage }))) },
+          { path: 'users', element: lazyPage(() => import('../features/admin-portal/pages/UsersPage')) },
+          { path: 'users/new', element: lazyPage(() => import('../features/users/pages/CreateUserPage')) },
+          { path: 'users/:id', element: lazyPage(() => import('../features/users/pages/UserDetailPage')) },
+          { path: 'analytics', element: lazyPage(() => import('../features/admin-portal/pages/AnalyticsPage')) },
+          { path: 'compliance', element: lazyPage(() => import('../features/admin-portal/pages/CompliancePage')) },
+          { path: 'audit', element: lazyPage(() => import('../features/admin-portal/pages/AuditPage')) },
+          { path: 'beneficiaries', element: lazyPage(() => import('../features/beneficiaries/pages/BeneficiaryListPage')) },
+          { path: 'beneficiaries/new', element: lazyPage(() => import('../features/beneficiaries/pages/CreateBeneficiaryPage')) },
+          { path: 'beneficiaries/:id', element: lazyPage(() => import('../features/beneficiaries/pages/BeneficiaryDetailPage')) },
+          { path: 'regions', element: lazyPage(() => import('../features/regions/pages/RegionListPage')) },
+          { path: 'settings', element: lazyPage(() => import('../features/settings/pages/SettingsPage')) },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+    ],
+  },
+
   // Protected routes â€” wrapped in ProtectedRoute, rendered inside AppShell
   {
     path: '/',
@@ -142,18 +172,6 @@ export const router = createBrowserRouter([
           { path: 'applications', element: lazyPage(() => import('../features/applications/pages/ApplicationListPage')) },
           { path: 'applications/new', element: lazyPage(() => import('../features/applications/pages/SubmitApplicationPage')) },
           { path: 'applications/:id', element: lazyPage(() => import('../features/applications/pages/ApplicationDetailPage')) },
-
-          // Admin-only
-          { path: 'admin/beneficiaries', element: lazyPage(() => import('../features/beneficiaries/pages/BeneficiaryListPage')) },
-          { path: 'admin/beneficiaries/new', element: lazyPage(() => import('../features/beneficiaries/pages/CreateBeneficiaryPage')) },
-          { path: 'admin/beneficiaries/:id', element: lazyPage(() => import('../features/beneficiaries/pages/BeneficiaryDetailPage')) },
-          { path: 'admin/users', element: lazyPage(() => import('../features/users/pages/UserListPage')) },
-          { path: 'admin/users/new', element: lazyPage(() => import('../features/users/pages/CreateUserPage')) },
-          { path: 'admin/users/:id', element: lazyPage(() => import('../features/users/pages/UserDetailPage')) },
-          { path: 'admin/regions', element: lazyPage(() => import('../features/regions/pages/RegionListPage')) },
-          { path: 'admin/settings', element: lazyPage(() => import('../features/settings/pages/SettingsPage')) },
-          { path: 'admin/audit', element: lazyPage(() => import('../features/audit/pages/AuditLogPage')) },
-          { path: 'admin/dashboard', element: lazyPage(() => import('../features/dashboard/pages/DashboardPage')) },
 
           // Role-scoped dashboards (all render the same DashboardPage for now)
           { path: 'portal/dashboard', element: <Navigate to="/beneficiary/dashboard" replace /> },
