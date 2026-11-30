@@ -6,6 +6,7 @@
 /* Requirement REQ-FE-02 (2.1, 2.2, 2.3, 2.4, 2.5, 2.6)              */
 /* ------------------------------------------------------------------ */
 :root {
+  
   --color-primary-navy:   #12304A;
   --color-gov-blue:       #1769AA;
   --color-secondary-blue: #245B83;
@@ -31,6 +32,7 @@
   --font-sans: "Inter", system-ui, sans-serif;
 
   /* Government colour palette */
+  
   --color-primary-navy:   #12304A;
   --color-gov-blue:       #1769AA;
   --color-secondary-blue: #245B83;
@@ -45,6 +47,9 @@
   --color-status-red:     #DC2626;
   --color-status-blue:    #2563EB;
   --color-status-grey:    #6B7280;
+
+  /* shadcn surface token: without it bg-background (dialog, outline button, toast) renders transparent */
+  --color-background: hsl(var(--background));
 }
 
 /* ------------------------------------------------------------------ */
