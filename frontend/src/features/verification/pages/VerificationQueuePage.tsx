@@ -43,12 +43,12 @@ export default function VerificationQueuePage() {
   const { user } = useAuth();
   const [stageFilter, setStageFilter] = useState<WorkflowStage | 'ALL'>('ALL');
   const [page, setPage] = useState(0);
+  const query = useVerificationTasksQuery();
 
   if (user?.role !== 'ADMIN' && user?.role !== 'FIELD_OFFICER' && user?.role !== 'DISTRICT_OFFICER') {
     return <PermissionDeniedState />;
   }
 
-  const query = useVerificationTasksQuery();
   const allTasks = query.data ?? [];
 
   const roleScoped = user ? getTasksForRole(allTasks, user) : allTasks;

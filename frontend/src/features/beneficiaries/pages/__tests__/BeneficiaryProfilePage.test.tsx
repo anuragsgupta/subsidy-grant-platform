@@ -36,7 +36,7 @@ import BeneficiaryProfilePage from '../BeneficiaryProfilePage';
 const baseUser = { id: 'test-user-id', username: 'tester', fullName: 'Test User', email: 't@t.com', phone: null, active: true, regionIds: [1], createdAt: '', updatedAt: '' };
 
 function renderProfile() {
-  vi.mocked(useAuth).mockReturnValue({ user: { ...baseUser, role: 'BENEFICIARY' } as any, isAuthenticated: true, isInitializing: false, login: vi.fn(), logout: vi.fn() });
+  vi.mocked(useAuth).mockReturnValue({ user: { ...baseUser, role: 'BENEFICIARY' } as never, isAuthenticated: true, isInitializing: false, login: vi.fn(), logout: vi.fn() });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0, gcTime: 0 } } });
   return render(<QueryClientProvider client={qc}><MemoryRouter><BeneficiaryProfilePage /></MemoryRouter></QueryClientProvider>);
 }
@@ -47,25 +47,25 @@ describe('BeneficiaryProfilePage', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('shows loading state with skeleton', () => {
-    vi.mocked(useBeneficiaryByUserIdQuery).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useBeneficiaryByUserIdQuery).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null, refetch: vi.fn() } as never);
     renderProfile();
     expect(document.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0);
   });
 
   it('shows not found when beneficiary is undefined', async () => {
-    vi.mocked(useBeneficiaryByUserIdQuery).mockReturnValue({ data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useBeneficiaryByUserIdQuery).mockReturnValue({ data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderProfile();
     await waitFor(() => expect(screen.getByText(/Profile not found/i)).toBeInTheDocument());
   });
 
   it('renders beneficiary name when loaded', async () => {
-    vi.mocked(useBeneficiaryByUserIdQuery).mockReturnValue({ data: beneficiary, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useBeneficiaryByUserIdQuery).mockReturnValue({ data: beneficiary, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderProfile();
     await waitFor(() => expect(screen.getAllByText('Ramesh Kumar').length).toBeGreaterThanOrEqual(1));
   });
 
   it('renders identity fields at stored masked value', async () => {
-    vi.mocked(useBeneficiaryByUserIdQuery).mockReturnValue({ data: beneficiary, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useBeneficiaryByUserIdQuery).mockReturnValue({ data: beneficiary, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderProfile();
     await waitFor(() => expect(screen.getAllByText('Ramesh Kumar').length).toBeGreaterThanOrEqual(1));
     const bodyText = document.body.textContent ?? '';
@@ -73,7 +73,7 @@ describe('BeneficiaryProfilePage', () => {
   });
 
   it('shows exactly one demo badge', async () => {
-    vi.mocked(useBeneficiaryByUserIdQuery).mockReturnValue({ data: beneficiary, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useBeneficiaryByUserIdQuery).mockReturnValue({ data: beneficiary, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderProfile();
     await waitFor(() => expect(screen.getAllByText('Ramesh Kumar').length).toBeGreaterThanOrEqual(1));
     expect(screen.getAllByTestId('demo-badge')).toHaveLength(1);

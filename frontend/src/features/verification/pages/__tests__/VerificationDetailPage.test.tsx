@@ -34,7 +34,7 @@ import VerificationDetailPage from '../VerificationDetailPage';
 const baseUser = { id: 'test-user-id', username: 'tester', fullName: 'Test User', email: 't@t.com', phone: null, active: true, regionIds: [1], createdAt: '', updatedAt: '' };
 
 function mockRole(role: string) {
-  vi.mocked(useAuth).mockReturnValue({ user: { ...baseUser, role } as any, isAuthenticated: true, isInitializing: false, login: vi.fn(), logout: vi.fn() });
+  vi.mocked(useAuth).mockReturnValue({ user: { ...baseUser, role } as never, isAuthenticated: true, isInitializing: false, login: vi.fn(), logout: vi.fn() });
 }
 
 function renderPage(taskId: string, role = 'ADMIN') {
@@ -76,43 +76,43 @@ describe('VerificationDetailPage', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('shows loading skeleton', () => {
-    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null, refetch: vi.fn() } as never);
     const { container } = renderPage('vt-001');
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 
   it('shows not found when task is undefined', async () => {
-    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage('vt-999');
     await waitFor(() => expect(screen.getByText(/Verification task not found/i)).toBeInTheDocument());
   });
 
   it('renders task details when loaded', async () => {
-    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: task, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: task, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage('vt-001', 'FIELD_OFFICER');
     await waitFor(() => expect(screen.getAllByText('APP-20250115-000001').length).toBeGreaterThanOrEqual(1));
   });
 
   it('shows field verification form for FIELD_OFFICER on FIELD_PENDING task', async () => {
-    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: task, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: task, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage('vt-001', 'FIELD_OFFICER');
     await waitFor(() => expect(screen.getByText(/Field Verification Form/i)).toBeInTheDocument());
   });
 
   it('shows district review panel for DISTRICT_OFFICER on DISTRICT_REVIEW task', async () => {
-    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: districtTask, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: districtTask, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage('vt-003', 'DISTRICT_OFFICER');
     await waitFor(() => expect(screen.getByText(/District Review Actions/i)).toBeInTheDocument());
   });
 
   it('shows workflow history timeline', async () => {
-    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: task, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: task, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage('vt-001', 'FIELD_OFFICER');
     await waitFor(() => expect(screen.getByText(/Workflow History/i)).toBeInTheDocument());
   });
 
   it('shows exactly one demo badge', async () => {
-    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: task, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: task, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage('vt-001', 'FIELD_OFFICER');
     await waitFor(() => expect(screen.getAllByText('APP-20250115-000001').length).toBeGreaterThanOrEqual(1));
     expect(screen.getAllByTestId('demo-badge')).toHaveLength(1);
@@ -120,7 +120,7 @@ describe('VerificationDetailPage', () => {
 
   it('shows permission denied for FIELD_OFFICER not assigned to task', async () => {
     const unassignedTask = { ...task, assignedOfficerId: 'other-officer' };
-    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: unassignedTask, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTaskQuery).mockReturnValue({ data: unassignedTask, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage('vt-001', 'FIELD_OFFICER');
     await waitFor(() => expect(screen.getByText(/access denied/i)).toBeInTheDocument());
   });

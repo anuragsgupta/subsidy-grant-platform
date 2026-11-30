@@ -32,7 +32,7 @@ import VerificationQueuePage from '../VerificationQueuePage';
 const baseUser = { id: 'test-user-id', username: 'tester', fullName: 'Test User', email: 't@t.com', phone: null, active: true, regionIds: [1], createdAt: '', updatedAt: '' };
 
 function mockRole(role: string) {
-  vi.mocked(useAuth).mockReturnValue({ user: { ...baseUser, role } as any, isAuthenticated: true, isInitializing: false, login: vi.fn(), logout: vi.fn() });
+  vi.mocked(useAuth).mockReturnValue({ user: { ...baseUser, role } as never, isAuthenticated: true, isInitializing: false, login: vi.fn(), logout: vi.fn() });
 }
 
 function renderPage() {
@@ -49,26 +49,26 @@ describe('VerificationQueuePage', () => {
   beforeEach(() => { vi.clearAllMocks(); mockRole('ADMIN'); });
 
   it('shows loading skeleton', () => {
-    vi.mocked(useVerificationTasksQuery).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTasksQuery).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null, refetch: vi.fn() } as never);
     const { container } = renderPage();
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 
   it('shows empty state when no tasks', async () => {
-    vi.mocked(useVerificationTasksQuery).mockReturnValue({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTasksQuery).mockReturnValue({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage();
     await waitFor(() => expect(screen.getByText(/No verification tasks match/i)).toBeInTheDocument());
   });
 
   it('renders task data', async () => {
-    vi.mocked(useVerificationTasksQuery).mockReturnValue({ data: tasks, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTasksQuery).mockReturnValue({ data: tasks, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage();
     await waitFor(() => expect(screen.getByText('APP-001')).toBeInTheDocument());
     expect(screen.getByText('APP-003')).toBeInTheDocument();
   });
 
   it('shows exactly one demo badge', async () => {
-    vi.mocked(useVerificationTasksQuery).mockReturnValue({ data: tasks, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useVerificationTasksQuery).mockReturnValue({ data: tasks, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage();
     await waitFor(() => expect(screen.getByText('APP-001')).toBeInTheDocument());
     expect(screen.getAllByTestId('demo-badge')).toHaveLength(1);

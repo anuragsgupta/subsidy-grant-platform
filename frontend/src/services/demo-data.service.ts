@@ -112,8 +112,6 @@ export interface DemoStats {
 // Reference number generator
 // ---------------------------------------------------------------------------
 
-let applicationCounter = 0;
-
 export function generateReferenceNumber(counter: number): string {
   const dateStr = format(new Date(), 'yyyyMMdd');
   return `APP-${dateStr}-${String(counter).padStart(6, '0')}`;
@@ -850,7 +848,6 @@ export function getApplicationById(id: string): DemoApplication | undefined {
 }
 
 export function addApplication(app: DemoApplication): void {
-  applicationCounter += 1;
   applications.push(app);
 }
 

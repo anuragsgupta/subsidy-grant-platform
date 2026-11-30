@@ -28,7 +28,7 @@ import EligibilityListPage from '../EligibilityListPage';
 const baseUser = { id: 'u1', username: 'admin', fullName: 'Admin', email: 'a@b.com', phone: null, active: true, regionIds: [1], createdAt: '', updatedAt: '' };
 
 function mockRole(role: string) {
-  vi.mocked(useAuth).mockReturnValue({ user: { ...baseUser, role } as any, isAuthenticated: true, isInitializing: false, login: vi.fn(), logout: vi.fn() });
+  vi.mocked(useAuth).mockReturnValue({ user: { ...baseUser, role } as never, isAuthenticated: true, isInitializing: false, login: vi.fn(), logout: vi.fn() });
 }
 
 function renderPage() {
@@ -45,26 +45,26 @@ describe('EligibilityListPage', () => {
   beforeEach(() => { vi.clearAllMocks(); mockRole('ADMIN'); });
 
   it('shows loading skeleton', () => {
-    vi.mocked(useAssessmentsQuery).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useAssessmentsQuery).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null, refetch: vi.fn() } as never);
     const { container } = renderPage();
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 
   it('shows empty state when no assessments', async () => {
-    vi.mocked(useAssessmentsQuery).mockReturnValue({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useAssessmentsQuery).mockReturnValue({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage();
     await waitFor(() => expect(screen.getByText(/No assessments match/i)).toBeInTheDocument());
   });
 
   it('renders assessment data', async () => {
-    vi.mocked(useAssessmentsQuery).mockReturnValue({ data: assessments, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useAssessmentsQuery).mockReturnValue({ data: assessments, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage();
     await waitFor(() => expect(screen.getByText('APP-001')).toBeInTheDocument());
     expect(screen.getByText('APP-003')).toBeInTheDocument();
   });
 
   it('shows exactly one demo badge', async () => {
-    vi.mocked(useAssessmentsQuery).mockReturnValue({ data: assessments, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useAssessmentsQuery).mockReturnValue({ data: assessments, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage();
     await waitFor(() => expect(screen.getByText('APP-001')).toBeInTheDocument());
     expect(screen.getAllByTestId('demo-badge')).toHaveLength(1);

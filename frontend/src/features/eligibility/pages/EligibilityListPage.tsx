@@ -22,12 +22,12 @@ export default function EligibilityListPage() {
   const { user } = useAuth();
   const [decisionFilter, setDecisionFilter] = useState<AssessmentDecision | 'ALL'>('ALL');
   const [page, setPage] = useState(0);
+  const query = useAssessmentsQuery();
 
   if (user?.role !== 'ADMIN' && user?.role !== 'DISTRICT_OFFICER') {
     return <PermissionDeniedState />;
   }
 
-  const query = useAssessmentsQuery();
   const all = query.data ?? [];
 
   const filtered = decisionFilter === 'ALL' ? all : all.filter((a) => a.decision === decisionFilter);

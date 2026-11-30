@@ -28,7 +28,7 @@ import EligibilityCriteriaPage from '../EligibilityCriteriaPage';
 const baseUser = { id: 'u1', username: 'admin', fullName: 'Admin', email: 'a@b.com', phone: null, active: true, regionIds: [1], createdAt: '', updatedAt: '' };
 
 function renderPage(schemeId: string) {
-  vi.mocked(useAuth).mockReturnValue({ user: { ...baseUser, role: 'ADMIN' } as any, isAuthenticated: true, isInitializing: false, login: vi.fn(), logout: vi.fn() });
+  vi.mocked(useAuth).mockReturnValue({ user: { ...baseUser, role: 'ADMIN' } as never, isAuthenticated: true, isInitializing: false, login: vi.fn(), logout: vi.fn() });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -48,26 +48,26 @@ describe('EligibilityCriteriaPage', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('shows loading skeleton', () => {
-    vi.mocked(useCriteriaQuery).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useCriteriaQuery).mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null, refetch: vi.fn() } as never);
     const { container } = renderPage('sch-001');
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 
   it('shows empty state when no criteria', async () => {
-    vi.mocked(useCriteriaQuery).mockReturnValue({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useCriteriaQuery).mockReturnValue({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage('sch-001');
     await waitFor(() => expect(screen.getByText(/No eligibility criteria defined/i)).toBeInTheDocument());
   });
 
   it('renders criteria data', async () => {
-    vi.mocked(useCriteriaQuery).mockReturnValue({ data: criteria, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useCriteriaQuery).mockReturnValue({ data: criteria, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage('sch-001');
     await waitFor(() => expect(screen.getByText('Must be 18+')).toBeInTheDocument());
     expect(screen.getByText('Income limit')).toBeInTheDocument();
   });
 
   it('shows exactly one demo badge', async () => {
-    vi.mocked(useCriteriaQuery).mockReturnValue({ data: criteria, isLoading: false, isError: false, error: null, refetch: vi.fn() } as any);
+    vi.mocked(useCriteriaQuery).mockReturnValue({ data: criteria, isLoading: false, isError: false, error: null, refetch: vi.fn() } as never);
     renderPage('sch-001');
     await waitFor(() => expect(screen.getByText('Must be 18+')).toBeInTheDocument());
     expect(screen.getAllByTestId('demo-badge')).toHaveLength(1);
