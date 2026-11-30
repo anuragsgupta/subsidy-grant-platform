@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.*;
 import java.util.UUID;
 import java.util.List;
 
+import static com.govgrants.subsidygrant.application.service.ApplicationAccessService.ADMIN;
+
 /**
  * REST controller for government subsidy and grant scheme management.
  *
@@ -49,7 +51,8 @@ public class SchemeController {
     @PostMapping
     @Operation(summary = "Create a scheme")
     public ResponseEntity<ApiResponse<SchemeResponse>> create(
-            @Valid @RequestBody CreateSchemeRequest request) {
+            @Valid @RequestBody CreateSchemeRequest request, HttpServletRequest http) {
+        CurrentActor.requireRole(http, ADMIN);
         SchemeResponse response = schemeService.createScheme(request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Scheme created successfully", response));
@@ -100,13 +103,15 @@ public class SchemeController {
 
     @PostMapping("/{id}/criteria")
     public ResponseEntity<ApiResponse<SchemeCriterionResponse>> addCriterion(
-            @PathVariable UUID id, @Valid @RequestBody SchemeCriterionRequest request) {
+            @PathVariable UUID id, @Valid @RequestBody SchemeCriterionRequest request, HttpServletRequest http) {
+        CurrentActor.requireRole(http, ADMIN);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(
                 "Scheme criterion created successfully", schemeService.addCriterion(id, request)));
     }
 
     @DeleteMapping("/{id}/criteria/{criterionId}")
-    public ResponseEntity<Void> deleteCriterion(@PathVariable UUID id, @PathVariable UUID criterionId) {
+    public ResponseEntity<Void> deleteCriterion(@PathVariable UUID id, @PathVariable UUID criterionId, HttpServletRequest http) {
+        CurrentActor.requireRole(http, ADMIN);
         schemeService.deleteCriterion(id, criterionId);
         return ResponseEntity.noContent().build();
     }
@@ -138,7 +143,8 @@ public class SchemeController {
     @Operation(summary = "Update scheme")
     public ApiResponse<SchemeResponse> update(
             @PathVariable UUID id,
-            @Valid @RequestBody UpdateSchemeRequest request) {
+            @Valid @RequestBody UpdateSchemeRequest request, HttpServletRequest http) {
+        CurrentActor.requireRole(http, ADMIN);
         return ApiResponse.success("Scheme updated successfully", schemeService.updateScheme(id, request));
     }
 
@@ -150,7 +156,8 @@ public class SchemeController {
     @Operation(summary = "Change scheme status")
     public ApiResponse<SchemeResponse> updateStatus(
             @PathVariable UUID id,
-            @Valid @RequestBody SchemeStatusRequest request) {
+            @Valid @RequestBody SchemeStatusRequest request, HttpServletRequest http) {
+        CurrentActor.requireRole(http, ADMIN);
         return ApiResponse.success("Scheme status updated successfully",
                 schemeService.updateStatus(id, request.getStatus()));
     }
@@ -161,7 +168,8 @@ public class SchemeController {
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Delete scheme")
-    public ResponseEntity<Void> delete(@PathVariable UUID id) {
+    public ResponseEntity<Void> delete(@PathVariable UUID id, HttpServletRequest http) {
+        CurrentActor.requireRole(http, ADMIN);
         schemeService.deleteScheme(id);
         return ResponseEntity.noContent().build();
     }

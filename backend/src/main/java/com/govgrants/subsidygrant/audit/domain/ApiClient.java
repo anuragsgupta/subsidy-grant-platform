@@ -11,7 +11,7 @@ import java.util.UUID;
 /**
  * External API client credential record (TREASURY, BENEFICIARY_DB).
  *
- * <p>Stores a BCrypt hash of the API key; the plaintext key is never persisted.
+ * <p>Stores the SHA-256 hex digest of the API key (see ApiKeyAuthFilter); the plaintext key is never persisted.
  * Unlike {@link AuditLog}, this entity is mutable (keys can be rotated, clients
  * can be deactivated) and therefore carries a {@code @Version} for optimistic
  * locking.
@@ -35,7 +35,7 @@ public class ApiClient {
     @Column(name = "name", nullable = false, unique = true, length = 50)
     private String name;
 
-    /** BCrypt hash of the API key. */
+    /** SHA-256 hex digest of the API key (keys are long random values, so no salt/BCrypt needed). */
     @Column(name = "key_hash", nullable = false, length = 255)
     private String keyHash;
 

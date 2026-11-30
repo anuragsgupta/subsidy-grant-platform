@@ -203,6 +203,15 @@ public class AuthService {
             throw new UnauthenticatedException("Invalid username or password");
         }
 
+        // Deactivated accounts get no token; checked after the password so it reveals nothing to guessers.
+        if (!Boolean.TRUE.equals(user.getActive())) {
+            auditService.recordSystem(new AuditEntry(
+                    "LOGIN_FAILURE", "USER", user.getId().toString(), null,
+                    null, null, "Account disabled"
+            ));
+            throw new UnauthenticatedException("Account is disabled");
+        }
+
         // AC-AUTH-02.4 — success: reset counters
         user.setFailedLoginCount(0);
         user.setLockedUntil(null);

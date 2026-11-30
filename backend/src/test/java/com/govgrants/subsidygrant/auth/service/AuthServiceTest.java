@@ -200,6 +200,19 @@ class AuthServiceTest {
         assertThat(captor.getValue().getLockedUntil()).isNull();
     }
 
+    @Test
+    void disabledUserIsRejectedEvenWithCorrectPassword() {
+        AppUser user = buildUser(0, null);
+        user.setActive(false);
+        when(userRepository.findByUsernameIgnoreCase("testuser")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(anyString(), anyString())).thenReturn(true);
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("testuser", "correctpw")))
+                .isInstanceOf(UnauthenticatedException.class)
+                .hasMessageContaining("disabled");
+        verify(jwtService, never()).generateToken(any());
+    }
+
     // -------------------------------------------------------------------------
     // AC-AUTH-01.1 — Duplicate username / email
     // -------------------------------------------------------------------------
