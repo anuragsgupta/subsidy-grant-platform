@@ -1,6 +1,7 @@
 import { apiClient } from '../../services/api-client';
 import type { PagedResponse } from '../../types/api.types';
-import { fieldApi } from '../field-portal/api';
+import { daysSince, fieldApi } from '../field-portal/api';
+import type { AppSummary } from '../field-portal/api';
 
 // Real-API client for the /finance portal. Notifications/fmtDate/useUnreadCount come from the field portal client.
 export * from '../field-portal/api';
@@ -31,6 +32,10 @@ export const financeApi = {
   regional: (f: AnalyticsFilter = {}) =>
     apiClient.get<RegionalRow[]>('/analytics/regional', { params: { schemeId: f.schemeId || undefined, regionId: f.regionId || undefined } }).then((r) => r.data),
   schemes: () => apiClient.get<PagedResponse<Option>>('/schemes', { params: { size: 100 } }).then((r) => r.data.content),
+  /** Applications in FINANCE_REVIEW in the caller's scope, oldest first (server-side). */
+  approvals: (size = 100) => apiClient.get<PagedResponse<Approval>>('/applications/queue', { params: { size } }).then((r) => r.data),
+  /** size=1: only totalElements is used. */
+  countByStatus: (status: string) => apiClient.get<PagedResponse<Approval>>('/applications', { params: { status, size: 1 } }).then((r) => r.data.totalElements),
   regions: () => apiClient.get<Option[]>('/regions').then((r) => r.data),
 };
 
@@ -70,3 +75,28 @@ export const matchesTranche = (t: Tranche, term: string) => {
   const needle = term.trim().toLowerCase();
   return !needle || `${t.referenceNo} ${t.beneficiaryName} ${t.schemeName} ${t.treasuryReference ?? ''}`.toLowerCase().includes(needle);
 };
+
+export type Approval = AppSummary & { riskTier: string | null };
+export const approvalAmount = (a: Approval) => Number(a.approvedAmount ?? a.requestedAmount);
+export const SLA_DAYS = 7;
+export const AGE_BANDS = ['0–3 days', '4–7 days', '8–14 days', 'Over 14 days'] as const;
+
+/** Headline figures for the approvals tab; `remaining` is the unspent regional budget. */
+export function approvalStats(rows: Approval[], remaining: number) {
+  const waits = rows.map((a) => daysSince(a.pendingSince));
+  const pending = rows.reduce((s, a) => s + approvalAmount(a), 0);
+  const bands = [0, 0, 0, 0];
+  waits.forEach((d) => { bands[d <= 3 ? 0 : d <= 7 ? 1 : d <= 14 ? 2 : 3] += 1; });
+  return {
+    count: rows.length,
+    pending,
+    average: rows.length ? pending / rows.length : 0,
+    oldest: waits.length ? Math.max(...waits) : 0,
+    overSla: waits.filter((d) => d > SLA_DAYS).length,
+    escalated: rows.filter((a) => a.escalatedAt).length,
+    highRisk: rows.filter((a) => a.riskTier === 'HIGH').length,
+    afterApproval: remaining - pending,
+    coveragePct: pending ? Math.min(100, (remaining / pending) * 100) : 100,
+    bands,
+  };
+}

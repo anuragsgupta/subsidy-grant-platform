@@ -7,6 +7,7 @@ import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { QueryState } from '../../../components/states/QueryState';
 import { daysSince, districtApi, fmtDate, inr, label, levelOf } from '../api';
+import type { DecisionLevel } from '../api';
 import { DecisionPanel } from '../DecisionPanel';
 import { Bar, Heading, Panel, Photo, Pill, RiskPill, Section, Stepper, TD, TH, errMsg, findingTone, openFile, stageName, statusTone } from '../ui';
 
@@ -56,7 +57,8 @@ const historyIcon = (status: string) => {
   return t === 'green' ? <CheckCircle2 size={16} className="text-status-green" aria-hidden="true" /> : t === 'red' ? <XCircle size={16} className="text-status-red" aria-hidden="true" /> : <CircleDot size={16} className="text-gov-blue" aria-hidden="true" />;
 };
 
-export default function ApplicationDetailPage() {
+/** Also mounted by the finance portal for finance review. */
+export default function ApplicationDetailPage({ backTo = '/district/applications', backLabel = 'Applications' }: { backTo?: string; backLabel?: string } = {}) {
   const { id = '' } = useParams();
   const app = useQuery({ queryKey: ['fp', 'dapp', id], queryFn: () => districtApi.application(id) });
   const a = app.data;
@@ -70,7 +72,7 @@ export default function ApplicationDetailPage() {
   const criteria = useQuery({ queryKey: ['fp', 'criteria', sid], queryFn: () => districtApi.criteria(sid!), enabled: !!sid });
   const scheme = useQuery({ queryKey: ['fp', 'scheme', sid], queryFn: () => districtApi.scheme(sid!), enabled: !!sid });
   const b = ben.data;
-  const level = a ? levelOf(a) : null;
+  const level: DecisionLevel | null = a ? (a.status === 'FINANCE_REVIEW' ? 'FINANCE' : levelOf(a)) : null;
   const sortedReports = [...(reports.data ?? [])].sort((x, y) => y.createdAt.localeCompare(x.createdAt));
   const latest = sortedReports[0];
   const ceiling = latest?.recommendedAmount ?? a?.requestedAmount ?? 0;
@@ -81,7 +83,7 @@ export default function ApplicationDetailPage() {
   const ready = !reports.isLoading && !scheme.isLoading;
   return (
     <>
-      <Link className="mb-3 inline-flex items-center gap-1 text-sm text-gov-blue hover:underline" to="/district/applications"><ArrowLeft size={14} />Applications</Link>
+      <Link className="mb-3 inline-flex items-center gap-1 text-sm text-gov-blue hover:underline" to={backTo}><ArrowLeft size={14} />{backLabel}</Link>
       <QueryState isLoading={app.isLoading} isError={app.isError} error={app.error} isEmpty={false} onRetry={() => void app.refetch()}>
         {a && (
           <div className="space-y-6">

@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, CalendarClock, CircleCheck, Layers, Wallet } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
@@ -6,7 +6,6 @@ import { QueryState } from '../../../components/states/QueryState';
 import { financeApi, fmtDate, formatINR, label, openDueDays, trancheSummary } from '../api';
 import { Bar, Heading, Pill, Section, Stat, TD, TH } from '../../beneficiary-portal/ui';
 import { DuePill, statusTone } from '../ui';
-import { DecisionPanel } from '../../district-portal/DecisionPanel';
 
 export default function ApplicationSchedulePage() {
   const { id = '' } = useParams();
@@ -18,17 +17,13 @@ export default function ApplicationSchedulePage() {
   const s = trancheSummary(rows);
   const paidPct = s.scheduled ? (s.paid / s.scheduled) * 100 : 0;
   const now = new Date();
+  // Notification links point here; an application still awaiting finance decision belongs on the approvals tab.
+  if (a?.status === 'FINANCE_REVIEW') return <Navigate to={`/finance/approvals/${id}`} replace />;
   return (
     <>
       <Heading eyebrow="Disbursement schedule" title={first?.referenceNo ?? a?.referenceNo ?? 'Disbursement schedule'}
         hint={first ? `${first.beneficiaryName} · ${first.schemeName}` : a ? `${a.beneficiaryFullName} · ${a.schemeName} · ${label(a.status)}` : undefined}
         action={<Button asChild size="sm" variant="outline"><Link to="/finance/disbursements"><ArrowLeft size={14} aria-hidden="true" />Back to disbursements</Link></Button>} />
-      {a?.availableActions.includes('DECIDE') && (
-        <div className="mb-6 max-w-xl">
-          <p className="mb-3 text-sm text-text-secondary">Requested {formatINR(a.requestedAmount)} · district-approved {formatINR(a.approvedAmount)}</p>
-          <DecisionPanel key={a.status} applicationId={a.id} level="FINANCE" riskTier={null} min={null} ceiling={Number(a.approvedAmount ?? a.requestedAmount)} />
-        </div>
-      )}
       <QueryState isLoading={q.isLoading} isError={q.isError} error={q.error} isEmpty={!rows.length}
         emptyMessage="This application has no disbursement schedule yet." onRetry={() => void q.refetch()}>
         <div className="space-y-6">

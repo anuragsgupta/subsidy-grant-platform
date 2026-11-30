@@ -1,12 +1,14 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, Bell, ChevronRight, LayoutDashboard, LogOut, Wallet } from 'lucide-react';
+import { BarChart3, Bell, ChevronRight, ClipboardCheck, LayoutDashboard, LogOut, Wallet } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { PageContainer } from '../../components/layout/PageContainer';
 import { cn } from '../../lib/utils';
-import { useUnreadCount } from './api';
+import { useQuery } from '@tanstack/react-query';
+import { financeApi, useUnreadCount } from './api';
 
 export const FINANCE_NAV = [
   { group: 'Overview', label: 'Dashboard', to: '/finance/dashboard', icon: LayoutDashboard },
+  { group: 'Review', label: 'Approvals', to: '/finance/approvals', icon: ClipboardCheck },
   { group: 'Funds', label: 'Disbursements', to: '/finance/disbursements', icon: Wallet },
   { group: 'Insight', label: 'Regional analytics', to: '/finance/analytics', icon: BarChart3 },
   { group: 'Inbox', label: 'Notifications', to: '/finance/notifications', icon: Bell },
@@ -24,6 +26,7 @@ export function FinanceLayout() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const unread = useUnreadCount().data ?? 0;
+  const awaiting = useQuery({ queryKey: ['fin', 'approvals'], queryFn: () => financeApi.approvals(), refetchInterval: 60_000 }).data?.totalElements ?? 0;
   // Application schedules hang off disbursements but have no nav entry of their own.
   const page = FINANCE_NAV.find((n) => pathname.startsWith(n.to))?.label ?? (pathname.startsWith('/finance/applications') ? 'Application schedule' : 'Dashboard');
   return (
@@ -42,6 +45,7 @@ export function FinanceLayout() {
                   <NavLink key={to} to={to} className={linkClass}>
                     <Icon size={17} />{label}
                     {label === 'Notifications' && unread > 0 && <span className="ml-auto rounded-full bg-status-red px-2 text-xs tabular-nums text-white" aria-label={`${unread} unread`}>{unread}</span>}
+                    {label === 'Approvals' && awaiting > 0 && <span className="ml-auto rounded-full bg-amber-500 px-2 text-xs tabular-nums text-white" aria-label={`${awaiting} awaiting approval`}>{awaiting}</span>}
                   </NavLink>
                 ))}
               </div>

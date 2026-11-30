@@ -117,6 +117,8 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/finance/dashboard" replace /> },
           { path: 'dashboard', element: lazyPage(() => import('../features/finance-portal/pages/DashboardPage')) },
+          { path: 'approvals', element: lazyPage(() => import('../features/finance-portal/pages/ApprovalsPage')) },
+          { path: 'approvals/:id', element: lazyPage(() => import('../features/finance-portal/pages/ApprovalDetailPage')) },
           { path: 'disbursements', element: lazyPage(() => import('../features/finance-portal/pages/DisbursementsPage')) },
           { path: 'applications/:id', element: lazyPage(() => import('../features/finance-portal/pages/ApplicationSchedulePage')) },
           { path: 'analytics', element: lazyPage(() => import('../features/finance-portal/pages/RegionalAnalyticsPage')) },
