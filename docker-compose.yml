@@ -1,0 +1,27 @@
+# Local/staging stack: Spring Boot API + nginx-served frontend.
+# The database is external (Supabase Postgres); point DB_URL in backend/.env at it.
+#   cp backend/.env.example backend/.env   # fill in secrets, never commit it
+#   docker compose up --build              # UI on http://localhost:8081
+services:
+  backend:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8081}
+      STORAGE_LOCAL_DIR: /app/uploads
+    volumes:
+      - uploads:/app/uploads
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "8081:80"
+    restart: unless-stopped
+
+volumes:
+  uploads:

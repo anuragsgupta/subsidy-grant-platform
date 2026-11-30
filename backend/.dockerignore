@@ -1,0 +1,9 @@
+target
+uploads
+.env
+.env.*
+!.env.example
+.idea
+.vscode
+.kiro
+.jqwik-database
