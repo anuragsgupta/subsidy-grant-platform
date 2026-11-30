@@ -1,23 +1,16 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Loader2 } from 'lucide-react';
+import { AlarmClock, Inbox, Loader2, Percent, Search, ShieldCheck } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
+import { Input } from '../../../components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../../components/ui/dialog';
 import { QueryState } from '../../../components/states/QueryState';
 import { ApiError } from '../../../services/api-client';
-import { districtApi, fmtDate, label, useMilestones } from '../api';
+import { daysPastDue, districtApi, evidenceTiming, fmtDate, label, useMilestones } from '../api';
 import type { Milestone, MilestoneStatus } from '../api';
-import { Heading, Panel, Photo, Pill, errMsg, openFile } from '../ui';
-import { statusTone } from '../../finance-portal/ui';
-
-const TABS: { key: string; text: string; statuses: MilestoneStatus[]; empty: string }[] = [
-  { key: 'awaiting', text: 'Awaiting review', statuses: ['SUBMITTED'], empty: 'No evidence is waiting for review.' },
-  { key: 'overdue', text: 'Overdue', statuses: ['OVERDUE'], empty: 'No milestones are overdue.' },
-  { key: 'reviewed', text: 'Reviewed', statuses: ['VERIFIED', 'REJECTED'], empty: 'No evidence has been reviewed yet.' },
-];
+import { Bar, Heading, Photo, Pill, Section, Segmented, Stat, TD, TH, errMsg, milestoneTone, openFile } from '../ui';
 
 /** Images inline; other types (PDF) open in a new tab. The blob's type comes from the file endpoint's Content-Type. */
 function EvidencePreview({ m }: { m: Milestone }) {
@@ -72,48 +65,69 @@ function ReviewDialog({ m, onClose }: { m: Milestone; onClose: () => void }) {
   );
 }
 
-const Cell = ({ k, children }: { k: string; children: ReactNode }) => (
-  <div><span className="text-text-secondary sm:hidden">{k}: </span>{children}</div>
-);
-const GRID = 'sm:grid sm:grid-cols-[1.2fr_1.2fr_1fr_1.2fr_0.8fr_0.8fr_auto] sm:items-center sm:gap-3';
+const TABS = ['Awaiting review', 'Overdue', 'Reviewed'] as const;
+type Tab = (typeof TABS)[number];
+const IN_TAB: Record<Tab, MilestoneStatus[]> = { 'Awaiting review': ['SUBMITTED'], Overdue: ['OVERDUE'], Reviewed: ['VERIFIED', 'REJECTED'] };
+const EMPTY: Record<Tab, string> = { 'Awaiting review': 'No evidence is waiting for review.', Overdue: 'No milestones are overdue.', Reviewed: 'No evidence has been reviewed yet.' };
+const ALL: MilestoneStatus[] = ['SUBMITTED', 'OVERDUE', 'VERIFIED', 'REJECTED'];
 
 export default function ComplianceReviewPage() {
-  const [tab, setTab] = useState(TABS[0]);
+  const [tab, setTab] = useState<Tab>('Awaiting review');
+  const [term, setTerm] = useState('');
   const [open, setOpen] = useState<Milestone | null>(null);
-  const q = useMilestones(tab.statuses);
+  // One call for every tab so the filter can show counts.
+  const q = useMilestones(ALL);
+  const all = q.data ?? [];
+  const counts = Object.fromEntries(TABS.map((t) => [t, all.filter((m) => IN_TAB[t].includes(m.status)).length])) as Record<Tab, number>;
+  const needle = term.trim().toLowerCase();
+  const rows = all.filter((m) => IN_TAB[tab].includes(m.status) && (!needle || `${m.referenceNo} ${m.beneficiaryName} ${m.schemeName} ${m.name}`.toLowerCase().includes(needle)))
+    .sort((x, y) => (x.submittedAt ?? x.dueAt).localeCompare(y.submittedAt ?? y.dueAt));
+  const late = all.filter((m) => m.status === 'SUBMITTED' && daysPastDue(m) > 0).length;
+  const verified = all.filter((m) => m.status === 'VERIFIED').length;
+  const reviewed = counts.Reviewed;
   return (
     <>
-      <Heading title="Compliance review" hint="Verify or reject milestone evidence submitted by beneficiaries in your district." />
-      <div role="tablist" aria-label="Milestone status" className="mb-4 flex gap-2 overflow-x-auto">
-        {TABS.map((t) => (
-          <button key={t.key} role="tab" type="button" aria-selected={tab.key === t.key} onClick={() => setTab(t)}
-            className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium ${tab.key === t.key ? 'bg-gov-blue text-white' : 'bg-white text-text-secondary hover:bg-slate-100'}`}>{t.text}</button>
-        ))}
+      <Heading eyebrow="District review" title="Compliance review" hint="Verify or reject milestone evidence submitted by beneficiaries in your district." />
+      <div className="space-y-6">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Stat icon={Inbox} label="Awaiting review" value={q.data ? counts['Awaiting review'] : '—'} hint={`${late} submitted after the due date`} />
+          <Stat icon={AlarmClock} label="Overdue milestones" value={q.data ? counts.Overdue : '—'} hint="No evidence by the due date" />
+          <Stat icon={ShieldCheck} label="Verified" value={q.data ? verified : '—'} hint={`${reviewed - verified} rejected`} />
+          <Stat icon={Percent} label="Verification rate" value={reviewed ? `${Math.round((verified / reviewed) * 100)}%` : '—'}
+            hint={<><Bar pct={reviewed ? (verified / reviewed) * 100 : 0} /><p className="mt-1.5">Of {reviewed} reviewed</p></>} />
+        </div>
+        <Section title={tab} description={q.data ? `${rows.length} of ${counts[tab]} shown, oldest first` : undefined} bodyClassName="overflow-x-auto p-0"
+          action={<div className="flex flex-wrap items-center gap-2">
+            <div className="relative"><Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary" aria-hidden="true" />
+              <Input aria-label="Search milestones" placeholder="Reference, beneficiary, milestone" className="h-8 w-56 pl-8 text-xs" value={term} onChange={(e) => setTerm(e.target.value)} /></div>
+            <Segmented label="Milestone status" value={tab} onChange={setTab} options={TABS} counts={q.data ? counts : undefined} />
+          </div>}>
+          <QueryState isLoading={q.isLoading} isError={q.isError} error={q.error} isEmpty={!rows.length} onRetry={() => void q.refetch()} emptyMessage={needle ? 'No milestones match your search.' : EMPTY[tab]}>
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50"><tr>
+                <th className={TH}>Reference</th><th className={TH}>Beneficiary</th><th className={TH}>Scheme</th><th className={TH}>Milestone</th>
+                <th className={TH}>Due</th><th className={TH}>Submitted</th><th className={TH}>Timing</th><th className={TH}>Status</th><th className={TH}><span className="sr-only">Actions</span></th>
+              </tr></thead>
+              <tbody className="divide-y divide-gov-border">{rows.map((m) => {
+                const t = evidenceTiming(m);
+                return (
+                  <tr key={m.id} className="hover:bg-slate-50">
+                    <td className={TD}><Link className="font-medium text-gov-blue hover:underline" to={`/district/applications/${m.applicationId}`}>{m.referenceNo}</Link></td>
+                    <td className={TD}>{m.beneficiaryName}</td>
+                    <td className={TD}>{m.schemeName}</td>
+                    <td className={TD}><span className="block">{m.name}</span><span className="text-xs tabular-nums text-text-secondary">Milestone {m.sequence}</span></td>
+                    <td className={`${TD} tabular-nums text-text-secondary`}>{fmtDate(m.dueAt)}</td>
+                    <td className={`${TD} tabular-nums text-text-secondary`}>{fmtDate(m.submittedAt)}</td>
+                    <td className={TD}><Pill tone={t.tone}>{t.text}</Pill></td>
+                    <td className={TD}><Pill tone={milestoneTone(m.status)}>{label(m.status)}</Pill></td>
+                    <td className={`${TD} text-right`}>{m.status === 'SUBMITTED' && <Button size="sm" onClick={() => setOpen(m)}>Review</Button>}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </QueryState>
+        </Section>
       </div>
-      <Panel>
-        <QueryState isLoading={q.isLoading} isError={q.isError} error={q.error} isEmpty={!q.data?.length} onRetry={() => void q.refetch()} emptyMessage={tab.empty}>
-          <div role="tabpanel" className="text-sm">
-            <div className={`hidden border-b pb-2 font-medium text-text-secondary ${GRID}`}>
-              <span>Reference</span><span>Beneficiary</span><span>Scheme</span><span>Milestone</span><span>Due</span><span>Submitted</span><span />
-            </div>
-            <ul className="divide-y">
-              {q.data?.map((m) => (
-                <li key={m.id} className={`space-y-1 py-3 sm:space-y-0 ${GRID}`}>
-                  <Cell k="Reference"><Link className="font-medium text-blue-700 hover:underline" to={`/district/applications/${m.applicationId}`}>{m.referenceNo}</Link></Cell>
-                  <Cell k="Beneficiary">{m.beneficiaryName}</Cell>
-                  <Cell k="Scheme">{m.schemeName}</Cell>
-                  <Cell k="Milestone">{m.name}</Cell>
-                  <Cell k="Due">{fmtDate(m.dueAt)}</Cell>
-                  <Cell k="Submitted">{fmtDate(m.submittedAt)}</Cell>
-                  <div>{m.status === 'SUBMITTED'
-                    ? <Button size="sm" onClick={() => setOpen(m)}>Review</Button>
-                    : <Pill tone={statusTone(m.status)}>{label(m.status)}</Pill>}</div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </QueryState>
-      </Panel>
       {open && <ReviewDialog key={open.id} m={open} onClose={() => setOpen(null)} />}
     </>
   );

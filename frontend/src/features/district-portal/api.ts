@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../services/api-client';
 import type { PagedResponse } from '../../types/api.types';
-import { fieldApi } from '../field-portal/api';
+import { daysSince, fieldApi } from '../field-portal/api';
 import type { AppDetail, AppSummary } from '../field-portal/api';
 import type { Milestone, MilestoneStatus } from '../beneficiary-portal/api';
 
@@ -72,4 +72,35 @@ export function buildDecision(d: DecisionDraft, level: DistrictLevel): DecisionR
   if (d.publicRemark.trim()) req.publicRemark = d.publicRemark.trim();
   if (d.decision === 'APPROVE' && level === 'DISTRICT') req.approvedAmount = Number(d.approvedAmount);
   return req;
+}
+
+// ---- Derived metadata (client only; no dashboard endpoint exists) ----
+
+/** District-approved outcomes: forwarded to finance or approved outright. */
+export const FORWARDED = 'FINANCE_REVIEW,BUDGET_HOLD,APPROVED,CLOSED';
+export const REJECTED = 'REJECTED';
+
+/** Share of decided applications that were not rejected; null when nothing is decided yet. */
+export const approvalRate = (forwarded: number, rejected: number) =>
+  forwarded + rejected ? Math.round((forwarded / (forwarded + rejected)) * 100) : null;
+
+export const AGE_BUCKETS = ['0–7 days', '8–14 days', '15–30 days', '30+ days'] as const;
+const ageBucket = (days: number) => (days <= 7 ? 0 : days <= 14 ? 1 : days <= 30 ? 2 : 3);
+
+/** Queue rows by days waiting, split into first (district) and second review. */
+export function ageBuckets(rows: { pendingSince: string | null; status: string; currentLevel: string | null }[]) {
+  const out = AGE_BUCKETS.map((bucket) => ({ bucket, District: 0, Second: 0 }));
+  rows.forEach((r) => { out[ageBucket(daysSince(r.pendingSince))][levelOf(r) === 'SECOND_DISTRICT' ? 'Second' : 'District'] += 1; });
+  return out;
+}
+
+/** Days a milestone's evidence was late, or is overdue; negative = days left. */
+export const daysPastDue = (m: Pick<Milestone, 'dueAt' | 'submittedAt'>, now = Date.now()) =>
+  Math.floor(((m.submittedAt ? new Date(m.submittedAt).getTime() : now) - new Date(m.dueAt).getTime()) / 86_400_000);
+
+/** Timing badge for a compliance milestone: late/overdue vs on time. */
+export function evidenceTiming(m: Pick<Milestone, 'dueAt' | 'submittedAt' | 'status'>, now = Date.now()): { tone: 'red' | 'amber' | 'green' | 'slate'; text: string } {
+  const d = daysPastDue(m, now);
+  if (!m.submittedAt) return d > 0 || m.status === 'OVERDUE' ? { tone: 'red', text: `Overdue ${Math.max(d, 0)} d` } : { tone: 'slate', text: `Due in ${-d} d` };
+  return d > 0 ? { tone: 'amber', text: `Late by ${d} d` } : { tone: 'green', text: 'On time' };
 }

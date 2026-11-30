@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { ApiError, apiClient } from '../../services/api-client';
 import type { PagedResponse } from '../../types/api.types';
 
@@ -89,3 +89,36 @@ export const isAadhaar = (v: string) => /^\d{12}$/.test(v.replace(/\s/g, ''));
 export const maskAadhaar = (v: string) => { const d = v.replace(/\s/g, ''); return d.length === 12 ? `XXXX XXXX ${d.slice(8)}` : v; };
 export const inr = (n: number | null | undefined) => (n == null ? '—' : `₹${Number(n).toLocaleString('en-IN')}`);
 export const label = (s: string | null | undefined) => (s ? s.replace(/_/g, ' ') : '—');
+
+export const useMyDocuments = (id: string | undefined) =>
+  useQuery({ queryKey: ['bp', 'documents', id], queryFn: () => portalApi.documents(id as string), enabled: !!id });
+export const useMyMilestones = () => useQuery({ queryKey: ['bp', 'milestones'], queryFn: portalApi.milestones });
+
+/** Doc types every beneficiary is expected to provide. */
+export const REQUIRED_DOCS = DOC_TYPES.filter((t) => t !== 'OTHER');
+export const docLabel = (t: string) => (t === 'INCOME_PROOF' ? 'Income certificate' : label(t));
+const TERMINAL = ['REJECTED', 'AUTO_REJECTED', 'TERMINATED'];
+/** schemeId → the beneficiary's live (non-rejected) application for it. */
+export const appliedBySchemeId = (apps: AppSummary[] | undefined) =>
+  new Map((apps ?? []).filter((a) => !TERMINAL.includes(a.status)).map((a) => [a.schemeId, a]));
+/** Whole days from now until `iso` (negative = past); null when absent. */
+export const daysUntil = (iso: string | null | undefined) => (iso ? Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000) : null);
+
+/** Payment schedules of approved applications — no "my tranches" endpoint exists (GET /disbursements is staff-only). */
+export const PAYABLE = ['APPROVED', 'CLOSED'];
+export function useMySchedules(apps: AppSummary[] | undefined) {
+  const approved = (apps ?? []).filter((a) => PAYABLE.includes(a.status));
+  const schedules = useQueries({ queries: approved.map((a) => ({ queryKey: ['bp', 'tranches', a.id], queryFn: () => portalApi.tranches(a.id) })) });
+  const tranches = schedules.flatMap((q) => q.data ?? []).filter((t) => t.status !== 'CANCELLED');
+  return { approved, schedules, tranches, isLoading: schedules.some((q) => q.isLoading) };
+}
+/** Scheduled / paid / remaining totals and the next unpaid tranche (cancelled excluded). */
+export function fundsSummary(tranches: Tranche[]) {
+  const live = tranches.filter((t) => t.status !== 'CANCELLED');
+  const total = live.reduce((s, t) => s + t.amount, 0);
+  const paid = live.filter((t) => t.status === 'PAID').reduce((s, t) => s + t.amount, 0);
+  const next = live.filter((t) => t.status !== 'PAID' && t.dueAt).sort((x, y) => (x.dueAt as string).localeCompare(y.dueAt as string))[0];
+  return { total, paid, remaining: total - paid, next };
+}
+const compact = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
+export const inrCompact = (n: number) => `₹${compact.format(n)}`;

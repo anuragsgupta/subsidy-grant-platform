@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { renderWithProviders } from '../../../test/test-utils';
+
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
 import { ROLE_DEFAULT_ROUTES } from '../../../types/auth';
 
 const mockAuth = { user: null as null | { role: string }, isAuthenticated: true, isInitializing: false, logout: vi.fn(), login: vi.fn() };
@@ -34,7 +36,7 @@ import { toast } from 'sonner';
 import { ApiError } from '../../../services/api-client';
 import ComplianceReviewPage from '../pages/ComplianceReviewPage';
 import { ProtectedRoute } from '../../../routes/ProtectedRoute';
-import { districtApi, validateDecision, buildDecision } from '../api';
+import { ageBuckets, approvalRate, districtApi, evidenceTiming, validateDecision, buildDecision } from '../api';
 import type { DecisionDraft } from '../api';
 import DashboardPage from '../pages/DashboardPage';
 import { DecisionPanel } from '../DecisionPanel';
@@ -53,15 +55,40 @@ describe('district portal routing', () => {
 });
 
 describe('district DashboardPage', () => {
-  it('derives counts from the API', async () => {
+  it('derives KPIs from the API', async () => {
     renderWithProviders(<DashboardPage />);
-    await waitFor(() => expect(screen.getByTestId('stat-Review queue')).toHaveTextContent('7'));
-    expect(screen.getByTestId('stat-District review')).toHaveTextContent('5');
-    expect(screen.getByTestId('stat-Second review')).toHaveTextContent('2');
-    expect(screen.getByTestId('stat-Escalated')).toHaveTextContent('2');
-    expect(screen.getByTestId('stat-Unread notifications')).toHaveTextContent('4');
-    expect(screen.getByTestId('stat-Evidence awaiting review')).toHaveTextContent('1');
+    await waitFor(() => expect(screen.getByTestId('stat-Awaiting review')).toHaveTextContent(/Awaiting review7/));
+    expect(screen.getByTestId('stat-Awaiting review')).toHaveTextContent('5 district · 2 second review · 2 escalated');
+    // list mock: 2 forwarded + 2 rejected
+    expect(screen.getByTestId('stat-Decided')).toHaveTextContent(/Decided \(all time\)4/);
+    expect(screen.getByTestId('stat-Approval rate')).toHaveTextContent(/Approval rate50%/);
+    expect(screen.getByTestId('stat-Evidence awaiting review')).toHaveTextContent(/review1/);
     expect(await screen.findByText('REF-1')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Review queue by days waiting: 0–7 days district 0, second 0;.*30\+ days district 3, second 0/ })).toBeInTheDocument();
+  });
+});
+
+describe('derived metadata', () => {
+  it('approvalRate', () => {
+    expect(approvalRate(0, 0)).toBeNull();
+    expect(approvalRate(3, 1)).toBe(75);
+  });
+  it('ageBuckets splits by days waiting and review level', () => {
+    const ago = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+    const r = ageBuckets([
+      { pendingSince: ago(1), status: 'DISTRICT_REVIEW', currentLevel: 'DISTRICT' },
+      { pendingSince: ago(10), status: 'SECOND_REVIEW', currentLevel: null },
+      { pendingSince: ago(40), status: 'DISTRICT_REVIEW', currentLevel: 'SECOND_DISTRICT' },
+    ]);
+    expect(r.map((b) => [b.District, b.Second])).toEqual([[1, 0], [0, 1], [0, 0], [0, 1]]);
+  });
+  it('evidenceTiming flags late, overdue, on time and upcoming', () => {
+    const now = Date.parse('2026-12-10T00:00:00Z');
+    const due = '2026-12-05T00:00:00Z';
+    expect(evidenceTiming({ dueAt: due, submittedAt: '2026-12-08T00:00:00Z', status: 'SUBMITTED' }, now)).toEqual({ tone: 'amber', text: 'Late by 3 d' });
+    expect(evidenceTiming({ dueAt: due, submittedAt: '2026-12-01T00:00:00Z', status: 'VERIFIED' }, now)).toEqual({ tone: 'green', text: 'On time' });
+    expect(evidenceTiming({ dueAt: due, submittedAt: null, status: 'OVERDUE' }, now)).toEqual({ tone: 'red', text: 'Overdue 5 d' });
+    expect(evidenceTiming({ dueAt: '2026-12-15T00:00:00Z', submittedAt: null, status: 'PENDING' }, now)).toEqual({ tone: 'slate', text: 'Due in 5 d' });
   });
 });
 

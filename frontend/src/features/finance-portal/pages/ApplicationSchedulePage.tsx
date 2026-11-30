@@ -1,49 +1,61 @@
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, CalendarClock, CircleCheck, Layers, Wallet } from 'lucide-react';
+import { Button } from '../../../components/ui/button';
 import { QueryState } from '../../../components/states/QueryState';
-import { financeApi, fmtDate, formatINR, label } from '../api';
-import { Heading, Panel, Pill, statusTone } from '../ui';
+import { financeApi, fmtDate, formatINR, label, openDueDays, trancheSummary } from '../api';
+import { Bar, Heading, Pill, Section, Stat, TD, TH } from '../../beneficiary-portal/ui';
+import { DuePill, statusTone } from '../ui';
 
 export default function ApplicationSchedulePage() {
   const { id = '' } = useParams();
   const q = useQuery({ queryKey: ['fin', 'schedule', id], queryFn: () => financeApi.schedule(id), enabled: !!id });
   const rows = [...(q.data ?? [])].sort((a, b) => a.sequence - b.sequence);
   const first = rows[0];
+  const s = trancheSummary(rows);
+  const paidPct = s.scheduled ? (s.paid / s.scheduled) * 100 : 0;
+  const now = new Date();
   return (
     <>
-      <Heading title={first ? `Disbursement schedule · ${first.referenceNo}` : 'Disbursement schedule'}
+      <Heading eyebrow="Disbursement schedule" title={first ? first.referenceNo : 'Disbursement schedule'}
         hint={first ? `${first.beneficiaryName} · ${first.schemeName}` : undefined}
-        action={<Link className="text-sm text-blue-700 hover:underline" to="/finance/disbursements">Back to disbursements</Link>} />
+        action={<Button asChild size="sm" variant="outline"><Link to="/finance/disbursements"><ArrowLeft size={14} aria-hidden="true" />Back to disbursements</Link></Button>} />
       <QueryState isLoading={q.isLoading} isError={q.isError} error={q.error} isEmpty={!rows.length}
         emptyMessage="This application has no disbursement schedule yet." onRetry={() => void q.refetch()}>
-        <Panel>
-          <ol className="relative ml-2 border-l border-slate-200">
-            {rows.map((t) => (
-              <li key={t.id} className="mb-6 ml-6 last:mb-0">
-                <span className="absolute -left-3 flex h-6 w-6 items-center justify-center rounded-full bg-gov-blue text-xs font-bold text-white">{t.sequence}</span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-semibold">Tranche {t.sequence}</h2>
-                  <Pill tone={statusTone(t.status)}>{label(t.status)}</Pill>
-                  <span className="ml-auto tabular-nums font-semibold">{formatINR(t.amount)}</span>
-                </div>
-                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
-                  <div><dt className="text-text-secondary">Due</dt><dd>{fmtDate(t.dueAt)}</dd></div>
-                  <div><dt className="text-text-secondary">Released</dt><dd>{fmtDate(t.releasedAt)}</dd></div>
-                  <div><dt className="text-text-secondary">Paid</dt><dd>{fmtDate(t.paidAt)}</dd></div>
-                  <div><dt className="text-text-secondary">Treasury reference</dt><dd className="break-all">{t.treasuryReference ?? '—'}</dd></div>
-                  <div className="col-span-2">
-                    <dt className="text-text-secondary">Milestone</dt>
-                    <dd className="flex flex-wrap items-center gap-2">
-                      {t.milestoneName ?? '—'}
-                      {t.milestoneStatus && <Pill tone={statusTone(t.milestoneStatus)}>{label(t.milestoneStatus)}</Pill>}
-                    </dd>
-                  </div>
-                </dl>
-                {t.status === 'PENDING' && !t.releasable && t.blockedReason && <p className="mt-2 text-xs text-red-700">{t.blockedReason}</p>}
-              </li>
-            ))}
-          </ol>
-        </Panel>
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Stat icon={Layers} label="Scheduled" value={formatINR(s.scheduled)} hint={`${s.count} tranche${s.count === 1 ? '' : 's'}`} />
+            <Stat icon={CircleCheck} label="Paid" value={formatINR(s.paid)} hint={<><Bar pct={paidPct} /><p className="mt-1.5">{s.paidCount} of {s.count} paid · {Math.round(paidPct)}%</p></>} />
+            <Stat icon={Wallet} label="Remaining" value={formatINR(s.remaining)} hint={`${s.count - s.paidCount} tranche${s.count - s.paidCount === 1 ? '' : 's'} open`} />
+            <Stat icon={CalendarClock} label="Next due" value={s.nextDue ? fmtDate(s.nextDue.dueAt) : '—'}
+              hint={s.nextDue ? <div className="flex items-center gap-2">Tranche #{s.nextDue.sequence} · {formatINR(s.nextDue.amount)}<DuePill days={openDueDays(s.nextDue, now)} /></div> : 'Nothing left to pay'} />
+          </div>
+          <Section title="Tranches" description="Each tranche is released once its milestone is verified, then confirmed against a treasury reference." bodyClassName="overflow-x-auto p-0">
+            <table className="w-full min-w-[56rem] text-sm">
+              <thead className="bg-slate-50"><tr>
+                <th className={TH}>#</th><th className={`${TH} text-right`}>Amount</th><th className={TH}>Due</th><th className={TH}>Released</th><th className={TH}>Paid</th>
+                <th className={TH}>Treasury ref</th><th className={TH}>Milestone</th><th className={TH}>Status</th>
+              </tr></thead>
+              <tbody className="divide-y divide-gov-border">{rows.map((t) => (
+                <tr key={t.id} className="align-top hover:bg-slate-50">
+                  <td className={`${TD} font-medium tabular-nums`}>{t.sequence}</td>
+                  <td className={`${TD} text-right tabular-nums`}>{formatINR(t.amount)}</td>
+                  <td className={TD}><span className="block tabular-nums text-text-secondary">{fmtDate(t.dueAt)}</span><DuePill days={openDueDays(t, now)} /></td>
+                  <td className={`${TD} tabular-nums text-text-secondary`}>{fmtDate(t.releasedAt)}</td>
+                  <td className={`${TD} tabular-nums text-text-secondary`}>{fmtDate(t.paidAt)}</td>
+                  <td className={`${TD} break-all font-mono text-xs`}>{t.treasuryReference ?? <span className="font-sans text-text-secondary">—</span>}</td>
+                  <td className={TD}>
+                    <span className="block">{t.milestoneName ?? '—'}</span>
+                    {t.milestoneStatus && <Pill tone={statusTone(t.milestoneStatus)}>{label(t.milestoneStatus)}</Pill>}
+                  </td>
+                  <td className={TD}>
+                    <Pill tone={statusTone(t.status)}>{label(t.status)}</Pill>
+                    {t.status === 'PENDING' && !t.releasable && t.blockedReason && <span className="mt-1 block max-w-56 text-xs text-red-700">{t.blockedReason}</span>}
+                  </td>
+                </tr>))}</tbody>
+            </table>
+          </Section>
+        </div>
       </QueryState>
     </>
   );

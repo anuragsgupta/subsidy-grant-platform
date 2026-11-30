@@ -83,3 +83,33 @@ export const inr = (n: number | null | undefined) => (n == null ? '—' : `₹${
 export const label = (s: string | null | undefined) => (s ? s.replace(/_/g, ' ') : '—');
 export const fmtDate = (s: string | null | undefined) => (s ? new Date(s).toLocaleDateString('en-IN') : '—');
 export const daysSince = (s: string | null | undefined) => (s ? Math.max(0, Math.floor((Date.now() - new Date(s).getTime()) / 86_400_000)) : 0);
+
+
+/** Status filters for the list; values go to `?status=` (Spring binds comma lists to the status set). */
+export const FILTERS = {
+  All: '',
+  Pending: 'FIELD_PENDING',
+  'In review': 'DISTRICT_REVIEW,SECOND_REVIEW,FINANCE_REVIEW,BUDGET_HOLD',
+  Decided: 'APPROVED,CLOSED,REJECTED,AUTO_REJECTED,TERMINATED',
+} as const;
+export type FilterKey = keyof typeof FILTERS;
+export const FILTER_KEYS = Object.keys(FILTERS) as FilterKey[];
+export const filterOf = (status: string): FilterKey => FILTER_KEYS.find((k) => FILTERS[k] === status) ?? 'All';
+export const filterCounts = (apps: { status: string }[]) => Object.fromEntries(FILTER_KEYS.map((k) =>
+  [k, k === 'All' ? apps.length : apps.filter((a) => FILTERS[k].split(',').includes(a.status)).length])) as Record<FilterKey, number>;
+
+export const AGE_BUCKETS = ['0–7 days', '8–14 days', '15–30 days', 'Over 30 days'] as const;
+export const ageBucket = (days: number) => (days <= 7 ? 0 : days <= 14 ? 1 : days <= 30 ? 2 : 3);
+
+/** Workload figures for the dashboard: pending rows come from the queue (oldest first), the rest from the assigned list. */
+export function workload(assigned: AppSummary[], pending: AppSummary[]) {
+  const waits = pending.map((a) => daysSince(a.pendingSince));
+  const filed = assigned.filter((a) => a.status !== 'FIELD_PENDING' && a.status !== 'SUBMITTED').length;
+  return {
+    filed,
+    escalated: pending.filter((a) => a.escalatedAt != null).length,
+    oldestDays: waits.length ? Math.max(...waits) : 0,
+    avgDays: waits.length ? Math.round(waits.reduce((s, d) => s + d, 0) / waits.length) : 0,
+    buckets: AGE_BUCKETS.map((name, i) => ({ name, Visits: waits.filter((d) => ageBucket(d) === i).length })),
+  };
+}
