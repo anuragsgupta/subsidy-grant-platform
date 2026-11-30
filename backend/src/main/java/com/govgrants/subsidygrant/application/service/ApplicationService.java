@@ -205,6 +205,8 @@ public class ApplicationService {
         if (app.getStatus() != ApplicationStatus.SUBMITTED && app.getStatus() != ApplicationStatus.FIELD_PENDING) {
             throw new ConflictException("INVALID_STATUS_TRANSITION", "Field officers can only be assigned in SUBMITTED or FIELD_PENDING");
         }
+        // apps submitted before the beneficiary had a valid region have none; pick it up from the current profile
+        if (app.getRegionId() == null) app.setRegionId(regionIdFor(app.getBeneficiary()));
         if (!applicationRepository.isActiveFieldOfficerInRegion(officerId, app.getRegionId())) {
             throw new BusinessRuleException("INVALID_FIELD_OFFICER", "Officer must be an active field officer in the application's district");
         }

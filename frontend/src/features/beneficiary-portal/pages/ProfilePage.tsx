@@ -68,8 +68,10 @@ function ProfileForm({ profile }: { profile: Beneficiary | null }) {
           {field('email', 'Email', { type: 'email' })}
           <label className="space-y-1 text-sm font-medium sm:col-span-2">Address<Input value={f.address} onChange={(e) => set('address', e.target.value)} /></label>
           <label className="space-y-1 text-sm font-medium">Region code
-            <Input list="bp-regions" value={f.regionCode} onChange={(e) => set('regionCode', e.target.value)} maxLength={30} />
-            <datalist id="bp-regions">{regions.data?.map((r) => <option key={r.id} value={r.code}>{r.name}</option>)}</datalist></label>
+            <select className="h-9 w-full rounded-md border bg-white px-3" value={f.regionCode} onChange={(e) => set('regionCode', e.target.value)}>
+              <option value="">Select region</option>
+              {regions.data?.map((r) => <option key={r.id} value={r.code}>{r.name} ({r.code})</option>)}
+            </select></label>
           {field('dateOfBirth', 'Date of birth', { type: 'date' })}
           {select('gender', 'Gender', GENDERS)}
           {select('socialCategory', 'Social category', CATEGORIES)}
