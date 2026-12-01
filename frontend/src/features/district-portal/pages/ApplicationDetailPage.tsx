@@ -9,7 +9,7 @@ import { QueryState } from '../../../components/states/QueryState';
 import { daysSince, districtApi, fmtDate, inr, label, levelOf } from '../api';
 import type { DecisionLevel } from '../api';
 import { DecisionPanel } from '../DecisionPanel';
-import { Bar, Heading, Panel, Photo, Pill, RiskPill, Section, Stepper, TD, TH, errMsg, findingTone, openFile, stageName, statusTone } from '../ui';
+import { Bar, Heading, Panel, Photo, Pill, RiskPill, Section, Stepper, TABLE, TD, TH, errMsg, findingTone, openFile, stageName, statusTone } from '../ui';
 
 const Row = ({ k, v }: { k: string; v: ReactNode }) => (
   <div className="flex justify-between gap-4 py-1.5 text-sm"><dt className="text-text-secondary">{k}</dt><dd className="text-right font-medium">{v ?? '—'}</dd></div>
@@ -83,13 +83,17 @@ export default function ApplicationDetailPage({ backTo = '/district/applications
   const ready = !reports.isLoading && !scheme.isLoading;
   return (
     <>
-      <Link className="mb-3 inline-flex items-center gap-1 text-sm text-gov-blue hover:underline" to={backTo}><ArrowLeft size={14} />{backLabel}</Link>
+      <Link className="mb-3 inline-flex items-center gap-1 rounded-sm text-sm text-gov-blue hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-gov-blue" to={backTo}><ArrowLeft size={14} />{backLabel}</Link>
       <QueryState isLoading={app.isLoading} isError={app.isError} error={app.error} isEmpty={false} onRetry={() => void app.refetch()}>
         {a && (
           <div className="space-y-6">
             <Heading eyebrow={a.schemeCode} title={a.referenceNo} hint={`${a.schemeName} · ${a.beneficiaryFullName}${a.pendingSince ? ` · waiting ${daysSince(a.pendingSince)} days` : ''}`}
               action={<><Pill tone={statusTone(a.status)}>{label(a.status)}</Pill><RiskPill tier={a.riskTier} />{a.escalatedAt && <Pill tone="red">Escalated</Pill>}</>} />
-            {stageName(a.status) && <Section title="Progress" description={`Currently at: ${stageName(a.status)}`}><Stepper status={a.status} /></Section>}
+            {stageName(a.status) && (
+              <Section title="Workflow progress" description={`Stage ${stageName(a.status)}${a.currentLevel ? ` · review level: ${label(a.currentLevel)}` : ''}`}>
+                <Stepper status={a.status} />
+              </Section>
+            )}
             {a.lastPublicRemark && <p role="note" className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900"><span className="font-semibold">Latest public remark: </span>{a.lastPublicRemark}</p>}
 
             <div className="grid gap-6 lg:grid-cols-3">
@@ -118,7 +122,8 @@ export default function ApplicationDetailPage({ backTo = '/district/applications
 
                 <Section title="Eligibility criteria" description={elig.data?.length ? `${passed} of ${elig.data.length} rules passed` : undefined} bodyClassName="overflow-x-auto p-0">
                   <QueryState isLoading={elig.isLoading} isError={elig.isError} error={elig.error} isEmpty={!elig.data?.length} emptyMessage="No criterion results." onRetry={() => void elig.refetch()}>
-                    <table className="w-full text-sm">
+                    <table className={TABLE}>
+                      <caption className="sr-only">Eligibility criteria results for this application</caption>
                       <thead className="bg-slate-50"><tr><th className={TH}>Rule</th><th className={TH}>Value</th><th className={`${TH} text-right`}>Points</th><th className={TH}>Result</th></tr></thead>
                       <tbody className="divide-y divide-gov-border">{elig.data?.map((r) => {
                         const c = byId.get(r.criterionId);
@@ -152,7 +157,8 @@ export default function ApplicationDetailPage({ backTo = '/district/applications
 
                 {!!steps.data?.length && (
                   <Section title="Verification steps" bodyClassName="overflow-x-auto p-0">
-                    <table className="w-full text-sm">
+                    <table className={TABLE}>
+                      <caption className="sr-only">Verification steps for this application</caption>
                       <thead className="bg-slate-50"><tr><th className={TH}>Level</th><th className={TH}>Decision</th><th className={TH}>Officer</th><th className={TH}>Date</th><th className={`${TH} text-right`}>Amount</th><th className={TH}>Comment</th></tr></thead>
                       <tbody className="divide-y divide-gov-border">{steps.data.map((s) => (
                         <tr key={s.id}><td className={TD}>{label(s.level)}</td><td className={`${TD} font-medium`}>{label(s.decision)}</td><td className={TD}>{s.officerName ?? '—'}</td>
