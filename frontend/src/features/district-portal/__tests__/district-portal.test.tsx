@@ -144,28 +144,33 @@ describe('ComplianceReviewPage', () => {
     renderWithProviders(<ComplianceReviewPage />);
     expect(await screen.findByRole('link', { name: 'REF-9' })).toHaveAttribute('href', '/district/applications/a1');
     fireEvent.click(screen.getByRole('button', { name: 'Review' }));
-    expect(await screen.findByText('Photo of the finished roof')).toBeInTheDocument();
+    // Wait for the dialog itself; the required-evidence text also appears in the table row.
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByText('Review evidence: Roof complete')).toBeInTheDocument();
   };
-  it('lists submitted evidence by default and verifies with {verified:true}', async () => {
+  it('lists submitted evidence by default and verifies after confirmation', async () => {
     await openReview();
-    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm verification' }));
     await waitFor(() => expect(districtApi.review).toHaveBeenCalledWith('m1', { verified: true }));
   });
-  it('keeps Reject disabled while the reason is blank', async () => {
+  it('keeps Confirm rejection disabled until a 10+ character reason is given', async () => {
     await openReview();
-    const reject = screen.getByRole('button', { name: 'Reject' });
-    expect(reject).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reject…' }));
+    const confirm = screen.getByRole('button', { name: 'Confirm rejection' });
+    expect(confirm).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Rejection reason/), { target: { value: '   ' } });
-    expect(reject).toBeDisabled();
+    expect(confirm).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Rejection reason/), { target: { value: ' Blurry photo ' } });
-    fireEvent.click(reject);
+    fireEvent.click(confirm);
     await waitFor(() => expect(districtApi.review).toHaveBeenCalledWith('m1', { verified: false, reason: 'Blurry photo' }));
   });
   it('on 409 shows the already-reviewed toast and refetches', async () => {
     vi.mocked(districtApi.review).mockRejectedValueOnce(new ApiError('MILESTONE_NOT_SUBMITTED', 'Evidence has not been submitted', undefined, 409));
     await openReview();
     const calls = vi.mocked(districtApi.milestones).mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm verification' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This evidence was already reviewed.'));
     await waitFor(() => expect(vi.mocked(districtApi.milestones).mock.calls.length).toBeGreaterThan(calls));
   });
