@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { CheckCircle2, ClipboardCheck, Files, Percent, Search } from 'lucide-react';
@@ -7,7 +8,14 @@ import { Input } from '../../../components/ui/input';
 import { QueryState } from '../../../components/states/QueryState';
 import { FORWARDED, REJECTED, approvalRate, daysSince, districtApi, inr, label } from '../api';
 import type { DRow } from '../api';
-import { Bar, Heading, Pill, RiskPill, Section, Segmented, Stat, TD, TH, statusTone } from '../ui';
+import { Bar, Heading, Pill, RiskPill, Section, Segmented, Stat, Stepper, TABLE, TD, TH, stageName, statusTone } from '../ui';
+
+/** Column header cell with optional right-alignment. */
+const Col = ({ children, right, srOnly }: { children: ReactNode; right?: boolean; srOnly?: boolean }) => (
+  <th className={`${TH}${right ? ' text-right' : ''}`} scope="col">
+    {srOnly ? <span className="sr-only">{children}</span> : children}
+  </th>
+);
 
 // Segment -> list status param (comma list = status set); null = the /queue endpoint.
 const SEGMENTS = { 'Review queue': null, All: '', 'District review': 'DISTRICT_REVIEW', 'Second review': 'SECOND_REVIEW', Forwarded: FORWARDED, Rejected: REJECTED } as const;
@@ -72,22 +80,25 @@ export default function ApplicationListPage() {
             </form>
             <Segmented label="Filter applications" value={seg} onChange={choose} options={KEYS} counts={counts} />
           </div>}>
-          <QueryState isLoading={q.isLoading} isError={q.isError} error={q.error} isEmpty={!rows.length} onRetry={() => void q.refetch()} emptyMessage="No applications match.">
-            <table className="w-full text-sm">
+          <QueryState isLoading={q.isLoading} isError={q.isError} error={q.error} isEmpty={!rows.length} onRetry={() => void q.refetch()}
+            emptyMessage={search ? `No applications match “${search}”.` : seg === 'Review queue' ? 'The review queue is empty — nothing is waiting for a district decision.' : 'No applications in this view.'}>
+            <table className={TABLE}>
+              <caption className="sr-only">{seg} — applications in your region</caption>
               <thead className="bg-slate-50"><tr>
-                <th className={TH}>Reference</th><th className={TH}>Beneficiary</th><th className={TH}>Scheme</th><th className={`${TH} text-right`}>Requested</th>
-                <th className={`${TH} text-right`}>Score</th><th className={TH}>Field report</th><th className={`${TH} text-right`}>Days waiting</th><th className={TH}>Risk</th><th className={TH}>Status</th>
-                <th className={TH}><span className="sr-only">Actions</span></th>
+                <Col>Reference</Col><Col>Beneficiary</Col><Col>Scheme</Col><Col right>Requested</Col>
+                <Col right>Score</Col><Col>Field report</Col><Col>Stage</Col><Col right>Days waiting</Col><Col>Risk</Col><Col>Status</Col>
+                <Col srOnly>Actions</Col>
               </tr></thead>
               <tbody className="divide-y divide-gov-border">{rows.map((a) => {
                 const days = a.pendingSince ? daysSince(a.pendingSince) : null;
                 return (
                   <tr key={a.id} className="hover:bg-slate-50">
-                    <td className={TD}><Link to={`/district/applications/${a.id}`} className="font-medium text-gov-blue hover:underline">{a.referenceNo}</Link></td>
+                    <td className={TD}><Link to={`/district/applications/${a.id}`} className="font-medium text-gov-blue hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-gov-blue rounded-sm">{a.referenceNo}</Link></td>
                     <td className={TD}>{a.beneficiaryFullName}</td>
                     <td className={TD}><span className="block">{a.schemeName}</span><span className="text-xs text-text-secondary">{a.schemeCode}</span></td>
                     <td className={`${TD} text-right tabular-nums`}>{inr(a.requestedAmount)}</td>
                     <RowMeta id={a.id} />
+                    <td className={TD}><span className="flex flex-col gap-1.5"><Stepper status={a.status} compact /><span className="text-xs text-text-secondary">{stageName(a.status) ?? label(a.status)}</span></span></td>
                     <td className={`${TD} text-right tabular-nums ${days != null && days > 14 ? 'font-semibold text-red-700' : ''}`}>{days ?? <span className="text-text-secondary">—</span>}</td>
                     <td className={TD}><RiskPill tier={a.riskTier} /></td>
                     <td className={TD}><div className="flex flex-wrap gap-1"><Pill tone={statusTone(a.status)}>{label(a.status)}</Pill>{a.escalatedAt && <Pill tone="red">Escalated</Pill>}</div></td>
