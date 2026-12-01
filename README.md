@@ -24,6 +24,7 @@ subsidy-grant-platform/
 
 ## Documentation
 
+- [Milestone 3 & 4 project report](docs/MILESTONE_3_4_REPORT.md)
 - [Architecture overview](docs/m4/architecture.md)
 - [Security, roles, API and audit logging](docs/m4/security-and-api.md)
 - [Deployment, environment variables and tests](docs/m4/deployment-and-testing.md)
